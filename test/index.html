@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>diff.js test</title>
+<style>
+  :root {
+    --font-sans: system-ui, -apple-system, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --border: rgba(0, 0, 0, 0.1);
+    --text-primary: #1f1e1d;
+    --text-secondary: #5f5e5a;
+    --text-muted: #888780;
+    --bg-neutral: #f4f3ef;
+  }
+  body { margin: 0; padding: 24px; background: #faf9f5; font-family: var(--font-sans); }
+  main { width: 680px; background: #fff; border: 0.5px solid rgba(0,0,0,.15); border-radius: 12px; padding: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <script src="../diff.js"></script>
+  <script src="fixtures.local.js"></script>
+  <script>
+    window.FIXTURES.forEach((f, i) => renderDiff(i === 1 ? { ...f, meta: '', stats: false } : i === 3 ? { ...f, file: '', meta: '' } : f));
+  </script>
+</main>
+</body>
+</html>

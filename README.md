@@ -1,6 +1,6 @@
 # claude-diff-widget
 
-Renders unified diffs with line numbers, add/remove highlighting and syntax highlighting ([shiki](https://shiki.style)) inside Claude's `show_widget` sandbox. The agent passes a raw `git diff` fragment; the script does the layout, so a widget costs about as many tokens as the code it shows.
+Renders code inside Claude's `show_widget` sandbox with line numbers and syntax highlighting ([shiki](https://shiki.style)) in two forms: unified diffs with add/remove highlighting, and plain file fragments with marked lines. The agent passes raw `git diff` output or file lines; the script does the layout, so a widget costs about as many tokens as the code it shows.
 
 ## Usage
 
@@ -11,16 +11,24 @@ Renders unified diffs with line numbers, add/remove highlighting and syntax high
 -const b = 2;
 +const b = 3;
 </script>
-<script src="https://cdn.jsdelivr.net/gh/fadilmamedov/claude-diff-widget@v1/diff.js"></script>
+<script type="text/x-code" data-file="src/app.tsx" data-start="40" data-mark="41-42,45">
+function load() {
+  const a = 1;
+  const b = 2;
+  …
+</script>
+<script src="https://cdn.jsdelivr.net/gh/fadilmamedov/claude-diff-widget@v2/diff.js"></script>
 ```
 
-Each `text/x-diff` block renders in place. Several hunks in one block are separated by `…`; several blocks render one under another.
+Each block renders in place; any number of blocks of both kinds can share one widget. Several hunks in one `text/x-diff` block are separated by a row with the number of skipped lines.
 
 | Attribute | Meaning |
 | --- | --- |
-| `data-file` | File path in the header; also picks the language by extension |
+| `data-file` | File path in the header, with a copy button; also picks the language by extension |
 | `data-meta` | Any caption in the header, e.g. a commit |
-| `data-stats="off"` | Hide the `+N −M` counters |
+| `data-stats="off"` | Diff only: hide the `+N −M` counters |
+| `data-start` | Code only: number of the first line |
+| `data-mark` | Code only: lines and ranges to mark, comma-separated, e.g. `41-42,45` |
 | `data-lang` | Shiki language id when the extension is missing or ambiguous |
 
 Without `data-file` and `data-meta` the header is omitted.

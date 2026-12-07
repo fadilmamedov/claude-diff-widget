@@ -14,66 +14,87 @@
   const CSS = `
 .dv{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:13px;line-height:1.55;color:#1f2328;border:0.5px solid var(--border,rgba(0,0,0,.1));border-radius:8px;overflow:hidden;background:#fff}
 .dv~.dv{margin-top:16px}
-.dv-h{display:flex;gap:12px;align-items:baseline;font-family:'JetBrains Mono',var(--font-mono,monospace);font-size:12px;color:var(--text-secondary,#5f5e5a);padding:6px 12px;background:var(--bg-neutral,#f4f3ef);border-bottom:0.5px solid var(--border,rgba(0,0,0,.1))}
+.dv-h{display:flex;gap:12px;align-items:center;font-family:'JetBrains Mono',var(--font-mono,monospace);font-size:12px;color:var(--text-secondary,#5f5e5a);padding:6px 12px;background:var(--bg-neutral,#f4f3ef);border-bottom:0.5px solid var(--border,rgba(0,0,0,.1))}
 .dv-path{flex:1;min-width:0;overflow-wrap:anywhere}
+.dv-copy{display:inline-block;margin-left:6px;cursor:pointer;color:var(--text-muted,#888780);font-size:13px;line-height:1;vertical-align:-1px}
+.dv-copy:hover{color:var(--text-primary,#1f1e1d)}
+.dv-copy.ti-check{color:#1a7f37}.dv-copy.ti-x{color:#cf222e}
 .dv-meta{white-space:nowrap}
 .dv-plus{color:#1a7f37}.dv-minus{color:#cf222e}
 .dv-b{overflow-x:auto}
 .dv-t{display:grid;min-width:100%;width:max-content}
-.dv-r{display:grid;grid-template-columns:var(--dv-nw) var(--dv-nw) 18px auto}
+.dv-r{display:grid;grid-template-columns:var(--dv-cols)}
 .dv-r>span{white-space:pre;padding:0 4px}
 .dv-n{text-align:right;color:var(--text-muted,#888780);user-select:none}
 .dv-m{text-align:center;color:var(--text-muted,#888780);user-select:none}
 .dv-c{padding-right:12px!important}
 .dv-add{background:rgba(29,158,117,.14)}.dv-add .dv-m{color:#1a7f37}
 .dv-del{background:rgba(226,75,74,.14)}.dv-del .dv-m{color:#cf222e}
+.dv-mark{background:rgba(250,199,117,.28)}.dv-mark .dv-n{color:#854F0B}
 .dv-gap{color:var(--text-muted,#888780);background:var(--bg-neutral,#f4f3ef)}
+.dv-gap .dv-c{font-size:12px}
+.dv-gap .ti{font-size:14px;display:block;text-align:right;line-height:20px}
 `;
 
   let highlighterPromise;
   const loadedLangs = new Map();
 
   window.renderDiff = function renderDiff({ file = '', meta = '', stats = true, lang, diff }, anchor = document.currentScript) {
-    injectStyles();
     const hunks = parseUnifiedDiff(diff || '');
-    const root = createContainer(anchor);
-    const resolvedLang = lang || langFromPath(file);
-    const rows = buildRows(hunks);
-
-    root.innerHTML = renderHeader(file, meta, stats, hunks) + '<div class="dv-b"><div class="dv-t"></div></div>';
-    root.style.setProperty('--dv-nw', numberColumnWidth(hunks));
-    const table = root.querySelector('.dv-t');
-    table.innerHTML = rows.map((row) => renderRow(row, escapeHtml(row.text))).join('');
-
-    if (resolvedLang) {
-      highlightRows(hunks, rows, resolvedLang)
-        .then((html) => { table.innerHTML = rows.map((row, i) => renderRow(row, html[i])).join(''); })
-        .catch((error) => console.warn('renderDiff: highlighting skipped', error));
-    }
+    const rows = buildDiffRows(hunks);
+    const counts = countChanges(hunks);
+    mount({ anchor, file, meta: [meta, stats && counts], lang, rows, columns: 2, segments: hunks.flatMap(diffSegments) });
   };
 
-  function renderDiffBlocks() {
-    for (const block of document.querySelectorAll('script[type="text/x-diff"]:not([data-rendered])')) {
-      block.setAttribute('data-rendered', '');
-      window.renderDiff(
-        {
-          file: block.dataset.file,
-          meta: block.dataset.meta,
-          stats: block.dataset.stats !== 'off',
-          lang: block.dataset.lang,
-          diff: block.textContent.replace(/^\n/, '').replace(/\\\\u/g, '\\u'),
-        },
-        block,
-      );
-    }
-  }
+  window.renderCode = function renderCode({ file = '', meta = '', lang, code, start = 1, mark = '' }, anchor = document.currentScript) {
+    const marked = parseRanges(mark);
+    const lines = (code || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
+    const rows = lines.map((text, i) => ({ kind: 'line', type: marked.has(start + i) ? 'mark' : ' ', newNo: start + i, text }));
+    mount({ anchor, file, meta: [meta, ''], lang, rows, columns: 1, segments: [{ lines: rows.map((r) => r.text), map: rows.map((_, i) => i) }] });
+  };
 
-  function createContainer(anchor) {
+  function mount({ anchor, file, meta, lang, rows, columns, segments }) {
+    injectStyles();
     const root = document.createElement('div');
     root.className = 'dv';
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(root, anchor);
     else document.body.appendChild(root);
-    return root;
+
+    const maxNo = rows.reduce((max, r) => Math.max(max, Number(r.oldNo) || 0, Number(r.newNo) || 0), 1);
+    const nw = `calc(${String(maxNo).length}ch + 12px)`;
+    root.style.setProperty('--dv-cols', columns === 2 ? `${nw} ${nw} 18px auto` : `${nw} 10px auto`);
+    root.innerHTML = renderHeader(file, meta) + '<div class="dv-b"><div class="dv-t"></div></div>';
+    bindCopy(root, file);
+
+    const table = root.querySelector('.dv-t');
+    const draw = (html) => { table.innerHTML = rows.map((row, i) => renderRow(row, columns, html ? html[i] : escapeHtml(row.text || ''))).join(''); };
+    draw();
+
+    const resolvedLang = lang || langFromPath(file);
+    if (!resolvedLang) return;
+    getHighlighter(resolvedLang)
+      .then((highlighter) => {
+        const html = rows.map((row) => escapeHtml(row.text || ''));
+        for (const segment of segments) {
+          const tokens = tokenize(highlighter, segment.lines, resolvedLang);
+          segment.map.forEach((rowIndex, i) => { if (rowIndex != null) html[rowIndex] = tokens[i]; });
+        }
+        draw(html);
+      })
+      .catch((error) => console.warn('diff-widget: highlighting skipped', error));
+  }
+
+  function renderBlocks() {
+    for (const block of document.querySelectorAll('script[type="text/x-diff"]:not([data-rendered]), script[type="text/x-code"]:not([data-rendered])')) {
+      block.setAttribute('data-rendered', '');
+      const d = block.dataset;
+      const text = block.textContent.replace(/^\n/, '').replace(/\\\\u/g, '\\u');
+      if (block.type === 'text/x-code') {
+        window.renderCode({ file: d.file, meta: d.meta, lang: d.lang, code: text, start: Number(d.start) || 1, mark: d.mark }, block);
+      } else {
+        window.renderDiff({ file: d.file, meta: d.meta, stats: d.stats !== 'off', lang: d.lang, diff: text }, block);
+      }
+    }
   }
 
   function parseUnifiedDiff(diff) {
@@ -93,18 +114,24 @@
     }
     for (const h of hunks) {
       while (h.lines.length && h.lines[h.lines.length - 1].type === ' ' && h.lines[h.lines.length - 1].text === '') h.lines.pop();
+      h.oldCount = h.lines.filter((l) => l.type === ' ' || l.type === '-').length;
     }
     return hunks;
   }
 
-  function buildRows(hunks) {
+  function buildDiffRows(hunks) {
     const rows = [];
     hunks.forEach((hunk, index) => {
-      if (index > 0) rows.push({ gap: true, text: '' });
+      if (index > 0) {
+        const prev = hunks[index - 1];
+        rows.push({ kind: 'gap', hidden: hunk.oldStart - (prev.oldStart + prev.oldCount) });
+      }
       let oldNo = hunk.oldStart;
       let newNo = hunk.newStart;
+      hunk.rowStart = rows.length;
       for (const line of hunk.lines) {
         rows.push({
+          kind: 'line',
           type: line.type,
           text: line.text,
           oldNo: line.type === '+' ? '' : oldNo++,
@@ -115,29 +142,20 @@
     return rows;
   }
 
-  async function highlightRows(hunks, rows, lang) {
-    const highlighter = await getHighlighter(lang);
-    const html = [];
-    hunks.forEach((hunk, index) => {
-      if (index > 0) html.push('');
-      const oldSide = hunk.lines.filter((l) => l.type !== '+');
-      const newSide = hunk.lines.filter((l) => l.type !== '-');
-      const oldTokens = tokenize(highlighter, oldSide, lang);
-      const newTokens = tokenize(highlighter, newSide, lang);
-      let oldIndex = 0;
-      let newIndex = 0;
-      for (const line of hunk.lines) {
-        if (line.type === '-') html.push(oldTokens[oldIndex++]);
-        else if (line.type === '+') html.push(newTokens[newIndex++]);
-        else { oldIndex++; html.push(newTokens[newIndex++]); }
-      }
-    });
-    return html.length === rows.length ? html : rows.map((row) => escapeHtml(row.text));
+  function diffSegments(hunk) {
+    const oldSide = { lines: [], map: [] };
+    const newSide = { lines: [], map: [] };
+    let rowIndex = hunk.rowStart;
+    for (const line of hunk.lines) {
+      if (line.type !== '+') { oldSide.lines.push(line.text); oldSide.map.push(line.type === '-' ? rowIndex : null); }
+      if (line.type !== '-') { newSide.lines.push(line.text); newSide.map.push(rowIndex); }
+      rowIndex++;
+    }
+    return [oldSide, newSide];
   }
 
   function tokenize(highlighter, lines, lang) {
-    const code = lines.map((l) => l.text).join('\n');
-    return highlighter.codeToTokensBase(code, { lang, theme: THEME }).map((lineTokens) =>
+    return highlighter.codeToTokensBase(lines.join('\n'), { lang, theme: THEME }).map((lineTokens) =>
       lineTokens.map((t) => `<span style="color:${t.color}">${escapeHtml(t.content)}</span>`).join(''),
     );
   }
@@ -165,34 +183,83 @@
     return highlighter;
   }
 
-  function renderHeader(file, meta, stats, hunks) {
+  function countChanges(hunks) {
+    let plus = 0;
+    let minus = 0;
+    for (const h of hunks) for (const l of h.lines) { if (l.type === '+') plus++; if (l.type === '-') minus++; }
+    return `<span class="dv-plus">+${plus}</span> <span class="dv-minus">−${minus}</span>`;
+  }
+
+  function renderHeader(file, [meta, stats]) {
     if (!file && !meta) return '';
     const parts = [];
     if (meta) parts.push(escapeHtml(meta));
-    if (stats) {
-      let plus = 0;
-      let minus = 0;
-      for (const h of hunks) for (const l of h.lines) { if (l.type === '+') plus++; if (l.type === '-') minus++; }
-      parts.push(`<span class="dv-plus">+${plus}</span> <span class="dv-minus">−${minus}</span>`);
+    if (stats) parts.push(stats);
+    const copy = file ? '<i class="ti ti-copy dv-copy" role="button" tabindex="0" title="Скопировать путь" aria-label="Скопировать путь"></i>' : '';
+    return `<div class="dv-h"><span class="dv-path">${escapeHtml(file || '')}${copy}</span><span class="dv-meta">${parts.join(' · ')}</span></div>`;
+  }
+
+  function renderRow(row, columns, codeHtml) {
+    const numbers = (r) => (columns === 2 ? `<span class="dv-n">${r.oldNo}</span><span class="dv-n">${r.newNo}</span>` : `<span class="dv-n">${r.newNo}</span>`);
+    if (row.kind === 'gap') {
+      const label = row.hidden > 0 ? `${row.hidden} ${plural(row.hidden, 'строка', 'строки', 'строк')}` : '';
+      return `<div class="dv-r dv-gap">${'<span class="dv-n"><i class="ti ti-dots" aria-hidden="true"></i></span>'.repeat(columns)}<span></span><span class="dv-c">${label}</span></div>`;
     }
-    return `<div class="dv-h"><span class="dv-path">${escapeHtml(file || '')}</span><span class="dv-meta">${parts.join(' · ')}</span></div>`;
+    const cls = row.type === '+' ? ' dv-add' : row.type === '-' ? ' dv-del' : row.type === 'mark' ? ' dv-mark' : '';
+    const mark = columns === 1 ? '' : row.type === '-' ? '−' : row.type === '+' ? '+' : '';
+    return `<div class="dv-r${cls}">${numbers(row)}<span class="dv-m">${mark}</span><span class="dv-c">${codeHtml || ' '}</span></div>`;
   }
 
-  function renderRow(row, codeHtml) {
-    if (row.gap) return '<div class="dv-r dv-gap"><span class="dv-n">…</span><span class="dv-n">…</span><span></span><span></span></div>';
-    const cls = row.type === '+' ? ' dv-add' : row.type === '-' ? ' dv-del' : '';
-    const mark = row.type === ' ' ? '' : row.type === '-' ? '−' : '+';
-    return `<div class="dv-r${cls}"><span class="dv-n">${row.oldNo}</span><span class="dv-n">${row.newNo}</span><span class="dv-m">${mark}</span><span class="dv-c">${codeHtml || ' '}</span></div>`;
+  function bindCopy(root, file) {
+    const icon = root.querySelector('.dv-copy');
+    if (!icon) return;
+    let timer;
+    icon.addEventListener('click', async () => {
+      const ok = await copyText(file);
+      icon.className = `ti ${ok ? 'ti-check' : 'ti-x'} dv-copy`;
+      clearTimeout(timer);
+      timer = setTimeout(() => { icon.className = 'ti ti-copy dv-copy'; }, 1500);
+    });
   }
 
-  function numberColumnWidth(hunks) {
-    let max = 1;
-    for (const h of hunks) max = Math.max(max, h.oldStart + h.lines.length, h.newStart + h.lines.length);
-    return `calc(${String(max).length}ch + 12px)`;
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'absolute';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      area.remove();
+      return ok;
+    }
+  }
+
+  function parseRanges(spec) {
+    const set = new Set();
+    for (const part of String(spec || '').split(',')) {
+      const [from, to] = part.split('-').map((n) => Number(n.trim()));
+      if (!from) continue;
+      for (let n = from; n <= (to || from); n++) set.add(n);
+    }
+    return set;
+  }
+
+  function plural(n, one, few, many) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
   }
 
   function langFromPath(file) {
-    const name = file.split('/').pop().toLowerCase();
+    const name = (file || '').split('/').pop().toLowerCase();
     if (name === 'dockerfile') return 'docker';
     return LANG_BY_EXT[name.split('.').pop()];
   }
@@ -213,6 +280,6 @@
     document.head.appendChild(style);
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderDiffBlocks);
-  else renderDiffBlocks();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderBlocks);
+  else renderBlocks();
 })();

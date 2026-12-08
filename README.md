@@ -41,7 +41,7 @@ Notes:
 
 ## Build
 
-`npm run build` bundles `src/diff.js` with the shiki core, the JavaScript regex engine and the `github-light` theme into `dist/diff.js`, and copies shiki's language grammars to `dist/langs/`. The script loads a grammar on demand from the `langs/` folder next to its own URL, so the script and its languages always come from the same tag. `dist` is committed because jsDelivr serves files straight from the repository.
+The source lives in `src/` as TypeScript modules. `npm run build` bundles `src/index.ts` with the shiki core, the JavaScript regex engine and the `github-light` theme into `dist/diff.js`, and copies shiki's language grammars to `dist/langs/`. The script loads a grammar on demand from the `langs/` folder next to its own URL, so the script and its languages always come from the same tag. `dist` is committed because jsDelivr serves files straight from the repository.
 
 ## Tests
 

@@ -1,0 +1,66 @@
+import type { Fragment, Hunk } from './types';
+
+/**
+ * Разбирает фрагмент `git diff` на куски. Всё до первого заголовка `@@` (строки
+ * `diff --git`, `index`, `---`, `+++`) и строки `\ No newline at end of file` пропускаются.
+ */
+export function parseDiff(diff: string): Hunk[] {
+  const hunks: Hunk[] = [];
+  let hunk: Hunk | null = null;
+  for (const raw of diff.replace(/\r\n/g, '\n').split('\n')) {
+    const header = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (header) {
+      hunk = { oldStart: +header[1], newStart: +header[2], lines: [], oldCount: 0 };
+      hunks.push(hunk);
+      continue;
+    }
+    if (!hunk || raw.startsWith('\\')) continue;
+    const mark = raw[0];
+    if (mark === '+' || mark === '-') hunk.lines.push({ type: mark, text: raw.slice(1) });
+    // Строка без префикса тоже считается контекстом: агент мог потерять пробел в начале.
+    else hunk.lines.push({ type: ' ', text: mark === ' ' ? raw.slice(1) : raw });
+  }
+  for (const h of hunks) {
+    // Отрезаются пустые строки в конце куска, в том числе та, что остаётся от переноса перед </script>.
+    while (h.lines.length && h.lines[h.lines.length - 1].type === ' ' && h.lines[h.lines.length - 1].text === '') h.lines.pop();
+    h.oldCount = h.lines.filter((l) => l.type !== '+').length;
+  }
+  return hunks;
+}
+
+/**
+ * Разбирает текст блока кода на фрагменты. Каждый фрагмент начинается со строки
+ * `@@ N @@`; строки до первой такой строки начинаются с номера start.
+ */
+export function parseFragments(code: string, start: number): Fragment[] {
+  const fragments: Fragment[] = [];
+  let fragment: Fragment | null = null;
+  for (const raw of code.replace(/\r\n/g, '\n').split('\n')) {
+    const header = raw.match(/^@@ (\d+) @@\s*$/);
+    if (header) {
+      fragment = { start: +header[1], lines: [] };
+      fragments.push(fragment);
+      continue;
+    }
+    if (!fragment) {
+      fragment = { start, lines: [] };
+      fragments.push(fragment);
+    }
+    fragment.lines.push(raw);
+  }
+  for (const f of fragments) {
+    while (f.lines.length && f.lines[f.lines.length - 1] === '') f.lines.pop();
+  }
+  return fragments;
+}
+
+/** Разбирает `data-mark` вида `41-42,45` в набор номеров строк. */
+export function parseRanges(spec: string | undefined): Set<number> {
+  const set = new Set<number>();
+  for (const part of String(spec || '').split(',')) {
+    const [from, to] = part.split('-').map((n) => Number(n.trim()));
+    if (!from) continue;
+    for (let n = from; n <= (to || from); n++) set.add(n);
+  }
+  return set;
+}

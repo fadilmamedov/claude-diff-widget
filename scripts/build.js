@@ -1,4 +1,4 @@
-// Собирает dist/diff.js из src/diff.js вместе с ядром shiki и копирует языки shiki
+// Собирает dist/diff.js из src/index.ts вместе с ядром shiki и копирует языки shiki
 // в dist/langs. Языковые файлы ссылаются друг на друга по относительным путям и
 // ни от чего больше не зависят, поэтому они копируются как есть; меняется только
 // расширение .mjs на .js, и в файлах, и в ссылках между ними.
@@ -15,7 +15,8 @@ await rm(DIST, { recursive: true, force: true });
 await mkdir(path.join(DIST, 'langs'), { recursive: true });
 
 await build({
-  entryPoints: [path.join(ROOT, 'src/diff.js')],
+  entryPoints: [path.join(ROOT, 'src/index.ts')],
+  loader: { '.css': 'text' },
   outfile: path.join(DIST, 'diff.js'),
   bundle: true,
   format: 'iife',

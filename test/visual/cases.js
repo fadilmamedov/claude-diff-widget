@@ -105,6 +105,29 @@ export const cases = {
 `),
   },
 
+  // HTML встраивает CSS и JavaScript: их грамматики догружаются из файла языка
+  // html по относительным ссылкам, и подсветка внутри style и onclick это проверяет.
+  // Тега script в примере нет, потому что строка с закрывающим тегом script
+  // закрыла бы сам блок.
+  'html-embedded': {
+    highlighted: [true],
+    html: code({ file: 'public/offline.html', start: 1 }, String.raw`
+<!doctype html>
+<html lang="ru">
+<head>
+  <style>
+    body { margin: 0; font: 16px/1.5 system-ui; color: #333; }
+    .retry { padding: 8px 16px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>Нет соединения</h1>
+  <button class="retry" type="button" onclick="location.reload()">Повторить</button>
+</body>
+</html>
+`),
+  },
+
   // Табуляция в Go рисуется как есть; выделены строка и диапазон.
   'code-single-fragment': {
     highlighted: [true],

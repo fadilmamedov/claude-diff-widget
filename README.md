@@ -20,10 +20,10 @@ function save() {
   const b = 2;
   return b;
 </script>
-<script src="https://cdn.jsdelivr.net/gh/fadilmamedov/claude-diff-widget@v2/diff.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/fadilmamedov/claude-diff-widget@v5/dist/diff.js"></script>
 ```
 
-Each block renders in place; a widget can hold several blocks of both kinds. Several hunks of a diff, or several fragments of a file (each starting with an `@@ N @@` line, N being its first line number), are separated by a row with the number of skipped lines. The header shows the file path, cut in the middle when it does not fit, with a copy icon and the full path on hover.
+Each block renders in place; a widget can hold several blocks of both kinds. Several hunks of a diff, or several fragments of a file (each starting with an `@@ N @@` line, N being its first line number), are separated by a row with the number of skipped lines. The header shows the file path on one line, with the directory truncated first when it does not fit, a copy icon, and the full path on hover.
 
 | Attribute | Meaning |
 | --- | --- |
@@ -39,9 +39,13 @@ Notes:
 - Write `\u` in code as `\\u`: the tool-call transport turns `\uXXXX` into the character itself, and the script converts `\\u` back.
 - The code must not contain `</script>`.
 
+## Build
+
+`npm run build` bundles `src/diff.js` with the shiki core, the JavaScript regex engine and the `github-light` theme into `dist/diff.js`, and copies shiki's language grammars to `dist/langs/`. The script loads a grammar on demand from the `langs/` folder next to its own URL, so the script and its languages always come from the same tag. `dist` is committed because jsDelivr serves files straight from the repository.
+
 ## Tests
 
-Screenshot tests run in Chromium with Playwright and compare the widget against reference images in `test/visual/snapshots`. They work offline: fonts and shiki come from `node_modules`.
+Screenshot tests run in Chromium with Playwright and compare the widget against reference images in `test/visual/snapshots`. They work offline: the page loads the built `dist/diff.js`, and fonts come from `node_modules`.
 
 ```bash
 npm install && npx playwright install chromium

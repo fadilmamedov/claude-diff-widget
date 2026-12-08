@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test",
-    "test:update": "playwright test --update-snapshots"
+    "build": "node scripts/build.js",
+    "test": "npm run build && playwright test",
+    "test:update": "npm run build && playwright test --update-snapshots"
   },
   "devDependencies": {
     "@fontsource/jetbrains-mono": "5.3.1",

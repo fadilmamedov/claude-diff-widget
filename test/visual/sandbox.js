@@ -1,10 +1,9 @@
-// Тестовая песочница: страница с CSS-переменными хоста show_widget, локальные
-// шрифты и shiki из node_modules вместо сети. Все запросы страницы проходят через
-// page.route: файлы репозитория отдаются с выдуманного origin, запросы diff.js к
-// esm.sh собираются esbuild из установленных пакетов, а всё остальное
-// блокируется и считается ошибкой теста.
+// Тестовая песочница: страница с CSS-переменными хоста show_widget и локальными
+// шрифтами вместо тех, что даёт хост. Все запросы страницы проходят через
+// page.route: файлы репозитория, в том числе собранный dist/diff.js и языки из
+// dist/langs, отдаются с выдуманного origin, а любой другой запрос блокируется и
+// считается ошибкой теста.
 import { test as base, expect } from '@playwright/test';
-import { build } from 'esbuild';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +11,6 @@ import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ORIGIN = 'https://widget.test';
-const SHIKI_VERSION = '4.6.1';
 
 const TYPES = {
   '.js': 'text/javascript',
@@ -47,31 +45,8 @@ export function pageHtml({ width = 680, html }) {
 <html lang="ru"><head><meta charset="utf-8"><title>diff.js</title>${SANDBOX_HEAD}</head>
 <body><div id="root" style="--width:${width}px">
 ${html}
-<script src="/diff.js"></script>
+<script src="/dist/diff.js"></script>
 </div></body></html>`;
-}
-
-// esm.sh отдаёт модуль вместе с зависимостями, поэтому каждый запрошенный модуль
-// собирается в один ESM-файл. Сборки кешируются на время процесса.
-const bundles = new Map();
-function esmShSpecifier(url) {
-  const p = url.pathname;
-  if (p === `/shiki@${SHIKI_VERSION}/core`) return 'shiki/core';
-  if (p === `/shiki@${SHIKI_VERSION}/engine/javascript`) return 'shiki/engine/javascript';
-  let m = p.match(new RegExp(`^/@shikijs/themes@${SHIKI_VERSION}/([\\w-]+)$`));
-  if (m) return existsSync(path.join(ROOT, `node_modules/@shikijs/themes/dist/${m[1]}.mjs`)) ? `@shikijs/themes/${m[1]}` : null;
-  m = p.match(new RegExp(`^/@shikijs/langs@${SHIKI_VERSION}/([\\w-]+)$`));
-  if (m) return existsSync(path.join(ROOT, `node_modules/@shikijs/langs/dist/${m[1]}.mjs`)) ? `@shikijs/langs/${m[1]}` : null;
-  return null;
-}
-function bundle(specifier) {
-  if (!bundles.has(specifier)) {
-    bundles.set(specifier, build({
-      stdin: { contents: `export * from '${specifier}'; import * as m from '${specifier}'; export default m.default;`, resolveDir: ROOT, loader: 'js' },
-      bundle: true, format: 'esm', write: false, logLevel: 'silent',
-    }).then((r) => r.outputFiles[0].text));
-  }
-  return bundles.get(specifier);
 }
 
 export const test = base.extend({
@@ -89,11 +64,6 @@ export const test = base.extend({
         const file = path.join(ROOT, decodeURIComponent(url.pathname));
         if (!file.startsWith(ROOT) || !existsSync(file)) return route.fulfill({ status: 404 });
         return route.fulfill({ contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: await readFile(file) });
-      }
-      if (url.origin === 'https://esm.sh') {
-        const specifier = esmShSpecifier(url);
-        if (!specifier) return route.fulfill({ status: 404, body: 'not found' });
-        return route.fulfill({ contentType: 'text/javascript', body: await bundle(specifier), headers: { 'access-control-allow-origin': '*' } });
       }
       blocked.push(url.href);
       return route.abort();

@@ -1,6 +1,14 @@
+// Ядро shiki, движок регулярок и тема вшиваются в сборку, а языки лежат
+// отдельными файлами в папке langs рядом со скриптом и загружаются по требованию.
+import { createHighlighterCore } from 'shiki/core';
+import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
+import githubLight from '@shikijs/themes/github-light';
+
 (() => {
-  const SHIKI_VERSION = '4.6.1';
   const THEME = 'github-light';
+  // Адрес скрипта известен только во время его первого выполнения.
+  const scriptSrc = document.currentScript && document.currentScript.src;
+  const LANGS_BASE = scriptSrc ? new URL('langs/', scriptSrc).href : null;
   const LANG_BY_EXT = {
     ts: 'typescript', mts: 'typescript', cts: 'typescript', tsx: 'tsx',
     js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'jsx',
@@ -199,23 +207,17 @@
   }
 
   async function getHighlighter(lang) {
+    if (!LANGS_BASE) throw new Error('script URL is unknown, languages cannot be loaded');
     if (!highlighterPromise) {
-      highlighterPromise = (async () => {
-        const base = `https://esm.sh/shiki@${SHIKI_VERSION}`;
-        const [{ createHighlighterCore }, { createJavaScriptRegexEngine }] = await Promise.all([
-          import(`${base}/core`),
-          import(`${base}/engine/javascript`),
-        ]);
-        return createHighlighterCore({
-          themes: [import(`https://esm.sh/@shikijs/themes@${SHIKI_VERSION}/${THEME}`)],
-          langs: [],
-          engine: createJavaScriptRegexEngine(),
-        });
-      })();
+      highlighterPromise = createHighlighterCore({
+        themes: [githubLight],
+        langs: [],
+        engine: createJavaScriptRegexEngine(),
+      });
     }
     const highlighter = await highlighterPromise;
     if (!loadedLangs.has(lang)) {
-      loadedLangs.set(lang, highlighter.loadLanguage(import(`https://esm.sh/@shikijs/langs@${SHIKI_VERSION}/${lang}`)));
+      loadedLangs.set(lang, highlighter.loadLanguage(import(`${LANGS_BASE}${lang}.js`)));
     }
     await loadedLangs.get(lang);
     return highlighter;

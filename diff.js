@@ -14,7 +14,7 @@
   const CSS = `
 .dv{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:13px;line-height:1.55;color:#1f2328;border:0.5px solid var(--border,rgba(0,0,0,.1));border-radius:8px;background:#fff}
 .dv~.dv{margin-top:16px}
-.dv-h{position:relative;display:flex;align-items:center;gap:6px;font-family:'JetBrains Mono',var(--font-mono,monospace);font-size:12px;color:var(--text-secondary,#5f5e5a);padding:6px 48px 6px 12px;background:var(--bg-neutral,#f4f3ef);border-bottom:0.5px solid var(--border,rgba(0,0,0,.1));border-radius:8px 8px 0 0}
+.dv-h{position:relative;display:flex;align-items:center;gap:6px;font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:12px;color:var(--text-secondary,#5f5e5a);padding:6px 48px 6px 12px;background:var(--bg-neutral,#f4f3ef);border-bottom:0.5px solid var(--border,rgba(0,0,0,.1));border-radius:8px 8px 0 0}
 .dv-path{display:flex;min-width:0;white-space:nowrap}
 .dv-dir,.dv-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .dv-dir{flex:0 1 auto}
@@ -310,10 +310,6 @@
 
   function injectStyles() {
     if (document.getElementById('dv-styles')) return;
-    const font = document.createElement('link');
-    font.rel = 'stylesheet';
-    font.href = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap';
-    document.head.appendChild(font);
     const style = document.createElement('style');
     style.id = 'dv-styles';
     style.textContent = CSS;

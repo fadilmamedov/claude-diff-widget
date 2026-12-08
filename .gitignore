@@ -1,1 +1,2 @@
-test/*.local.*
+node_modules/
+test-results/

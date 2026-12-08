@@ -39,6 +39,12 @@ Notes:
 - Write `\u` in code as `\\u`: the tool-call transport turns `\uXXXX` into the character itself, and the script converts `\\u` back.
 - The code must not contain `</script>`.
 
-## Local testing
+## Tests
 
-`test/index.html` renders fixtures from `test/fixtures.local.js` (git-ignored): `window.FIXTURES = [{ file, meta, diff }, …]`. Serve the folder over HTTP, e.g. `python3 -m http.server`, and open `/test/`.
+Screenshot tests run in Chromium with Playwright and compare the widget against reference images in `test/visual/snapshots`. They work offline: fonts and shiki come from `node_modules`.
+
+```bash
+npm install && npx playwright install chromium
+npm test
+npm run test:update   # rewrite reference images after an intended change
+```

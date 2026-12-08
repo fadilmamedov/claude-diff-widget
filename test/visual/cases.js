@@ -1,0 +1,223 @@
+// Тестовые случаи: HTML ровно в том виде, в каком агент передаёт его в show_widget,
+// без строки подключения diff.js (её добавляет страница). Код придуман для тестов.
+// Строки берутся через String.raw, чтобы обратные слеши доходили как есть.
+
+const attrs = (a) => Object.entries(a).filter(([, v]) => v != null).map(([k, v]) => ` data-${k}="${v}"`).join('');
+const diff = (a, body) => `<script type="text/x-diff"${attrs(a)}>\n${body.replace(/^\n/, '')}</script>`;
+const code = (a, body) => `<script type="text/x-code"${attrs(a)}>\n${body.replace(/^\n/, '')}</script>`;
+
+// Обратный слеш и u по отдельности: так в исходнике нет последовательности,
+// которую инструменты записи файлов могли бы раскрыть в символ.
+const BS = '\\';
+const U2 = BS + BS + 'u';
+
+export const cases = {
+  'diff-single-hunk': {
+    highlighted: [true],
+    html: diff({ file: 'src/components/OrderSummary.tsx' }, String.raw`
+@@ -14,9 +14,11 @@ export function OrderSummary({ items, currency }: Props) {
+   const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);
+-  const label = total > 0 ? formatMoney(total) : 'Пусто';
++  const discount = useDiscount(items);
++  const label = total > 0 ? formatMoney(total - discount, currency) : 'Корзина пуста';
+
+   return (
+     <section className="summary">
+-      <h2>Итого</h2>
++      <h2>Итого к оплате</h2>
++      {discount > 0 && <p className="summary__discount">Скидка {formatMoney(discount, currency)}</p>}
+       <p className="summary__total">{label}</p>
+     </section>
+   );
+`),
+  },
+
+  // Пропуски в 1 и 47 строк проверяют формы слова «строка».
+  'diff-multi-hunk': {
+    highlighted: [true],
+    html: diff({ file: 'server/routes/users.ts' }, String.raw`
+@@ -3,5 +3,6 @@
+ import { Router } from 'express';
+ import { z } from 'zod';
+ import { db } from '../db';
++import { requireRole } from '../auth';
+
+ const router = Router();
+@@ -9,6 +10,6 @@ const UserInput = z.object({
+   name: z.string().min(1).max(80),
+   email: z.string().email(),
+ });
+
+-router.post('/users', async (req, res) => {
++router.post('/users', requireRole('admin'), async (req, res) => {
+   const body = UserInput.parse(req.body);
+@@ -62,6 +63,7 @@ router.patch('/users/:id', async (req, res) => {
+ router.delete('/users/:id', async (req, res) => {
+-  await db.user.delete({ where: { id: req.params.id } });
+-  res.status(204).end();
++  const removed = await db.user.deleteMany({ where: { id: req.params.id } });
++  if (removed.count === 0) return res.status(404).json({ error: 'not_found' });
++  res.status(204).end();
+ });
+
+ export default router;
+`),
+  },
+
+  'diff-new-file': {
+    highlighted: [true],
+    html: diff({ file: 'scripts/rotate_logs.py' }, String.raw`
+@@ -0,0 +1,14 @@
++import gzip
++import shutil
++from pathlib import Path
++
++
++def rotate(log_dir: Path, keep: int = 7) -> None:
++    """Сжимает вчерашние логи и удаляет самые старые архивы."""
++    for log in sorted(log_dir.glob("*.log")):
++        with log.open("rb") as src, gzip.open(f"{log}.gz", "wb") as dst:
++            shutil.copyfileobj(src, dst)
++        log.unlink()
++    archives = sorted(log_dir.glob("*.log.gz"), key=lambda p: p.stat().st_mtime)
++    for old in archives[:-keep]:
++        old.unlink()
+`),
+  },
+
+  // Строка «\ No newline at end of file» должна пропускаться.
+  'diff-deletions-only': {
+    highlighted: [true],
+    html: diff({ file: 'styles/legacy/buttons.css' }, String.raw`
+@@ -20,11 +20,4 @@
+ .btn {
+   padding: 6px 12px;
+   border-radius: 6px;
+-  -webkit-border-radius: 6px;
+-  -moz-border-radius: 6px;
+ }
+-
+-.btn--ie9 {
+-  filter: progid:DXImageTransform.Microsoft.gradient(startColorstr='#fafafa', endColorstr='#eaeaea');
+-  behavior: url(/polyfills/PIE.htc);
+-}
+\ No newline at end of file
+`),
+  },
+
+  // Табуляция в Go рисуется как есть; выделены строка и диапазон.
+  'code-single-fragment': {
+    highlighted: [true],
+    html: code({ file: 'internal/cache/lru.go', start: 41, mark: '44,49-51' }, String.raw`
+func (c *LRU[K, V]) Get(key K) (V, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.items[key]
+	if !ok {
+		var zero V
+		return zero, false
+	}
+	c.order.MoveToFront(el)
+	c.hits++
+	return el.Value.(*entry[K, V]).value, true
+}
+`),
+  },
+
+  // Три фрагмента, номера переходят в четыре знака, пропуски в 72 и 1113 строк.
+  'code-multi-fragment': {
+    highlighted: [true],
+    html: code({ file: 'src/billing/invoice.ts', mark: '12,1206-1208' }, String.raw`
+@@ 10 @@
+export interface Invoice {
+  id: string;
+  total: number;
+  issuedAt: Date;
+}
+@@ 87 @@
+export function isOverdue(invoice: Invoice, now = new Date()): boolean {
+  const due = addDays(invoice.issuedAt, 30);
+  return now > due;
+}
+@@ 1204 @@
+export async function sendReminders(invoices: Invoice[]) {
+  const overdue = invoices.filter((i) => isOverdue(i));
+  for (const invoice of overdue) {
+    await mailer.send('invoice-overdue', { id: invoice.id });
+  }
+  return overdue.length;
+`),
+  },
+
+  // Узкая шапка: в первом блоке обрезается папка, во втором и имя файла.
+  'long-path': {
+    width: 360,
+    highlighted: [true, true],
+    html: [
+      code({ file: 'packages/storefront/src/features/checkout/components/payment-methods/SavedCardSelector.tsx', start: 1 }, String.raw`
+import { useState } from 'react';
+import { CardRow } from './CardRow';
+
+export function SavedCardSelector({ cards }: Props) {
+  const [selected, setSelected] = useState(cards[0]?.id);
+  return cards.map((card) => <CardRow key={card.id} card={card} />);
+}
+`),
+      code({ file: 'src/AnExtremelyLongComponentNameThatDoesNotFitIntoTheHeader.tsx', start: 1 }, String.raw`
+export function AnExtremelyLongComponentNameThatDoesNotFitIntoTheHeader() {
+  return null;
+}
+`),
+    ].join('\n'),
+  },
+
+  // Без data-file шапки нет; язык первого блока задан через data-lang,
+  // второй блок без языка остаётся без подсветки.
+  'no-header': {
+    highlighted: [true, false],
+    html: [
+      diff({ lang: 'javascript' }, String.raw`
+@@ -1,3 +1,3 @@
+ const retries = 3;
+-const timeout = 1000;
++const timeout = 5000;
+ export { retries, timeout };
+`),
+      code({ start: 7 }, String.raw`
+2026-12-08 10:42:17 WARN  pool exhausted, waiting for connection
+2026-12-08 10:42:19 ERROR request timed out after 5000 ms
+`),
+    ].join('\n'),
+  },
+
+  // Расширение без языка и неизвестный data-lang: код рисуется без подсветки.
+  'no-highlight': {
+    highlighted: [false, false],
+    html: [
+      code({ file: 'docs/RELEASE_NOTES.txt', start: 1 }, String.raw`
+Версия 2.4.0
+- Добавлен экспорт отчётов в CSV.
+- Исправлена сортировка по дате.
+`),
+      diff({ file: 'build/rules.ninja', lang: 'no-such-language' }, String.raw`
+@@ -1,2 +1,2 @@
+-rule cc
++rule cxx
+   command = clang -c $in -o $out
+`),
+    ].join('\n'),
+  },
+
+  // Агент пишет \u как \\u, скрипт превращает \\u обратно в \u;
+  // остальные обратные слеши остаются как есть.
+  'escaped-u': {
+    highlighted: [true],
+    html: code({ file: 'src/text/normalize.ts', start: 1 }, String.raw`
+const NBSP = '${U2}00a0';
+const QUOTES = /[${U2}201c${U2}201d${U2}00ab${U2}00bb]/g;
+const lines = (text: string) => text.split('\n');
+const tempDir = 'C:\\temp';
+export const normalize = (s: string) => s.replace(QUOTES, '"').replaceAll(NBSP, ' ');
+`),
+  },
+};

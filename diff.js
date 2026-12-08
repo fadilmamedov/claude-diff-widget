@@ -12,16 +12,20 @@
   };
 
   const CSS = `
-.dv{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:13px;line-height:1.55;color:#1f2328;border:0.5px solid var(--border,rgba(0,0,0,.1));border-radius:8px;overflow:hidden;background:#fff}
+.dv{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:13px;line-height:1.55;color:#1f2328;border:0.5px solid var(--border,rgba(0,0,0,.1));border-radius:8px;background:#fff}
 .dv~.dv{margin-top:16px}
-.dv-h{display:flex;gap:12px;align-items:center;font-family:'JetBrains Mono',var(--font-mono,monospace);font-size:12px;color:var(--text-secondary,#5f5e5a);padding:6px 12px;background:var(--bg-neutral,#f4f3ef);border-bottom:0.5px solid var(--border,rgba(0,0,0,.1))}
-.dv-path{flex:1;min-width:0;overflow-wrap:anywhere}
-.dv-copy{display:inline-block;margin-left:6px;cursor:pointer;color:var(--text-muted,#888780);font-size:13px;line-height:1;vertical-align:-1px}
+.dv-h{position:relative;display:flex;align-items:center;gap:6px;font-family:'JetBrains Mono',var(--font-mono,monospace);font-size:12px;color:var(--text-secondary,#5f5e5a);padding:6px 48px 6px 12px;background:var(--bg-neutral,#f4f3ef);border-bottom:0.5px solid var(--border,rgba(0,0,0,.1));border-radius:8px 8px 0 0}
+.dv-path{display:flex;min-width:0;white-space:nowrap}
+.dv-dir,.dv-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dv-dir{flex:0 1 auto}
+.dv-name{flex:0 0 auto;max-width:100%}
+.dv-copy{flex:none;cursor:pointer;color:var(--text-muted,#888780);font-size:13px;line-height:1}
 .dv-copy:hover{color:var(--text-primary,#1f1e1d)}
 .dv-copy.ti-check{color:#1a7f37}.dv-copy.ti-x{color:#cf222e}
-.dv-meta{white-space:nowrap}
-.dv-plus{color:#1a7f37}.dv-minus{color:#cf222e}
-.dv-b{overflow-x:auto}
+.dv-tip{display:none;position:absolute;z-index:2;top:calc(100% + 4px);left:8px;max-width:calc(100% - 16px);padding:4px 8px;border-radius:6px;background:#2c2c2a;color:#fff;font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+.dv-h.dv-cut .dv-tip{display:block}
+.dv-b{overflow-x:auto;border-radius:0 0 8px 8px}
+.dv-b:first-child{border-radius:8px}
 .dv-t{display:grid;min-width:100%;width:max-content}
 .dv-r{display:grid;grid-template-columns:var(--dv-cols)}
 .dv-r>span{white-space:pre;padding:0 4px}
@@ -39,21 +43,33 @@
   let highlighterPromise;
   const loadedLangs = new Map();
 
-  window.renderDiff = function renderDiff({ file = '', meta = '', stats = true, lang, diff }, anchor = document.currentScript) {
+  window.renderDiff = function renderDiff({ file = '', lang, diff }, anchor = document.currentScript) {
     const hunks = parseUnifiedDiff(diff || '');
-    const rows = buildDiffRows(hunks);
-    const counts = countChanges(hunks);
-    mount({ anchor, file, meta: [meta, stats && counts], lang, rows, columns: 2, segments: hunks.flatMap(diffSegments) });
+    mount({ anchor, file, lang, rows: buildDiffRows(hunks), columns: 2, segments: hunks.flatMap(diffSegments) });
   };
 
-  window.renderCode = function renderCode({ file = '', meta = '', lang, code, start = 1, mark = '' }, anchor = document.currentScript) {
+  window.renderCode = function renderCode({ file = '', lang, code, start = 1, mark = '' }, anchor = document.currentScript) {
+    const fragments = parseFragments(code || '', start);
     const marked = parseRanges(mark);
-    const lines = (code || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
-    const rows = lines.map((text, i) => ({ kind: 'line', type: marked.has(start + i) ? 'mark' : ' ', newNo: start + i, text }));
-    mount({ anchor, file, meta: [meta, ''], lang, rows, columns: 1, segments: [{ lines: rows.map((r) => r.text), map: rows.map((_, i) => i) }] });
+    const rows = [];
+    const segments = [];
+    fragments.forEach((fragment, index) => {
+      if (index > 0) {
+        const prev = fragments[index - 1];
+        rows.push({ kind: 'gap', hidden: fragment.start - (prev.start + prev.lines.length) });
+      }
+      const segment = { lines: fragment.lines, map: [] };
+      fragment.lines.forEach((text, i) => {
+        const no = fragment.start + i;
+        segment.map.push(rows.length);
+        rows.push({ kind: 'line', type: marked.has(no) ? 'mark' : ' ', newNo: no, text });
+      });
+      segments.push(segment);
+    });
+    mount({ anchor, file, lang, rows, columns: 1, segments });
   };
 
-  function mount({ anchor, file, meta, lang, rows, columns, segments }) {
+  function mount({ anchor, file, lang, rows, columns, segments }) {
     injectStyles();
     const root = document.createElement('div');
     root.className = 'dv';
@@ -63,8 +79,8 @@
     const maxNo = rows.reduce((max, r) => Math.max(max, Number(r.oldNo) || 0, Number(r.newNo) || 0), 1);
     const nw = `calc(${String(maxNo).length}ch + 12px)`;
     root.style.setProperty('--dv-cols', columns === 2 ? `${nw} ${nw} 18px auto` : `${nw} 10px auto`);
-    root.innerHTML = renderHeader(file, meta) + '<div class="dv-b"><div class="dv-t"></div></div>';
-    bindCopy(root, file);
+    root.innerHTML = renderHeader(file) + '<div class="dv-b"><div class="dv-t"></div></div>';
+    bindHeader(root, file);
 
     const table = root.querySelector('.dv-t');
     const draw = (html) => { table.innerHTML = rows.map((row, i) => renderRow(row, columns, html ? html[i] : escapeHtml(row.text || ''))).join(''); };
@@ -90,9 +106,9 @@
       const d = block.dataset;
       const text = block.textContent.replace(/^\n/, '').replace(/\\\\u/g, '\\u');
       if (block.type === 'text/x-code') {
-        window.renderCode({ file: d.file, meta: d.meta, lang: d.lang, code: text, start: Number(d.start) || 1, mark: d.mark }, block);
+        window.renderCode({ file: d.file, lang: d.lang, code: text, start: Number(d.start) || 1, mark: d.mark }, block);
       } else {
-        window.renderDiff({ file: d.file, meta: d.meta, stats: d.stats !== 'off', lang: d.lang, diff: text }, block);
+        window.renderDiff({ file: d.file, lang: d.lang, diff: text }, block);
       }
     }
   }
@@ -117,6 +133,28 @@
       h.oldCount = h.lines.filter((l) => l.type === ' ' || l.type === '-').length;
     }
     return hunks;
+  }
+
+  function parseFragments(code, start) {
+    const fragments = [];
+    let fragment = null;
+    for (const raw of code.replace(/\r\n/g, '\n').split('\n')) {
+      const header = raw.match(/^@@ (\d+) @@\s*$/);
+      if (header) {
+        fragment = { start: +header[1], lines: [] };
+        fragments.push(fragment);
+        continue;
+      }
+      if (!fragment) {
+        fragment = { start, lines: [] };
+        fragments.push(fragment);
+      }
+      fragment.lines.push(raw);
+    }
+    for (const f of fragments) {
+      while (f.lines.length && f.lines[f.lines.length - 1] === '') f.lines.pop();
+    }
+    return fragments;
   }
 
   function buildDiffRows(hunks) {
@@ -183,20 +221,34 @@
     return highlighter;
   }
 
-  function countChanges(hunks) {
-    let plus = 0;
-    let minus = 0;
-    for (const h of hunks) for (const l of h.lines) { if (l.type === '+') plus++; if (l.type === '-') minus++; }
-    return `<span class="dv-plus">+${plus}</span> <span class="dv-minus">−${minus}</span>`;
+  function renderHeader(file) {
+    if (!file) return '';
+    const slash = file.lastIndexOf('/') + 1;
+    const dir = file.slice(0, slash);
+    const name = file.slice(slash);
+    return `<div class="dv-h"><span class="dv-path">${dir ? `<span class="dv-dir">${escapeHtml(dir)}</span>` : ''}<span class="dv-name">${escapeHtml(name)}</span></span>`
+      + '<i class="ti ti-copy dv-copy" role="button" tabindex="0" title="Скопировать путь" aria-label="Скопировать путь"></i>'
+      + `<span class="dv-tip">${escapeHtml(file)}</span></div>`;
   }
 
-  function renderHeader(file, [meta, stats]) {
-    if (!file && !meta) return '';
-    const parts = [];
-    if (meta) parts.push(escapeHtml(meta));
-    if (stats) parts.push(stats);
-    const copy = file ? '<i class="ti ti-copy dv-copy" role="button" tabindex="0" title="Скопировать путь" aria-label="Скопировать путь"></i>' : '';
-    return `<div class="dv-h"><span class="dv-path">${escapeHtml(file || '')}${copy}</span><span class="dv-meta">${parts.join(' · ')}</span></div>`;
+  function bindHeader(root, file) {
+    const header = root.querySelector('.dv-h');
+    if (!header) return;
+    const path = header.querySelector('.dv-path');
+    path.addEventListener('mouseenter', () => {
+      const cut = [...path.children].some((el) => el.scrollWidth > el.clientWidth);
+      header.classList.toggle('dv-cut', cut);
+    });
+    path.addEventListener('mouseleave', () => header.classList.remove('dv-cut'));
+
+    const icon = header.querySelector('.dv-copy');
+    let timer;
+    icon.addEventListener('click', async () => {
+      const ok = await copyText(file);
+      icon.className = `ti ${ok ? 'ti-check' : 'ti-x'} dv-copy`;
+      clearTimeout(timer);
+      timer = setTimeout(() => { icon.className = 'ti ti-copy dv-copy'; }, 1500);
+    });
   }
 
   function renderRow(row, columns, codeHtml) {
@@ -208,18 +260,6 @@
     const cls = row.type === '+' ? ' dv-add' : row.type === '-' ? ' dv-del' : row.type === 'mark' ? ' dv-mark' : '';
     const mark = columns === 1 ? '' : row.type === '-' ? '−' : row.type === '+' ? '+' : '';
     return `<div class="dv-r${cls}">${numbers(row)}<span class="dv-m">${mark}</span><span class="dv-c">${codeHtml || ' '}</span></div>`;
-  }
-
-  function bindCopy(root, file) {
-    const icon = root.querySelector('.dv-copy');
-    if (!icon) return;
-    let timer;
-    icon.addEventListener('click', async () => {
-      const ok = await copyText(file);
-      icon.className = `ti ${ok ? 'ti-check' : 'ti-x'} dv-copy`;
-      clearTimeout(timer);
-      timer = setTimeout(() => { icon.className = 'ti ti-copy dv-copy'; }, 1500);
-    });
   }
 
   async function copyText(text) {

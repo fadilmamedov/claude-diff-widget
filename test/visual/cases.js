@@ -210,6 +210,51 @@ export async function sendReminders(invoices: Invoice[]) {
 `),
   },
 
+  // Подписи в разделителях: над первым фрагментом разделитель появляется только из-за
+  // подписи, у третьего подписи нет. Во втором блоке фрагмент начинается с первой
+  // строки, поэтому видна одна подпись, и в ней экранируется HTML.
+  'code-gap-label': {
+    highlighted: [true, true],
+    html: [
+      code({ file: 'src/orders/StatusModal.tsx', mark: '93' }, String.raw`
+@@ 48 @@ >> StatusModal
+  const [status, setStatus] = useState(order.status);
+  const [isSaving, setIsSaving] = useState(false);
+@@ 92 @@ >> StatusModal › handleSubmit
+    setIsSaving(true);
+    await updateStatus(order.id, status);
+    onClose();
+@@ 160 @@
+export default memo(StatusModal);
+`),
+      code({ file: 'src/orders/StatusBadge.tsx' }, String.raw`
+@@ 1 @@ >> <StatusBadge> & Co
+import { Badge } from '../ui/Badge';
+`),
+    ].join('\n'),
+  },
+
+  // У второго куска после @@ стоит текст от git без >>: он не выводится.
+  'diff-gap-label': {
+    highlighted: [true],
+    html: diff({ file: 'src/orders/StatusModal.tsx' }, String.raw`
+@@ -92,3 +92,4 @@ >> StatusModal › handleSubmit
+     setIsSaving(true);
+-    await updateStatus(order.id, status);
++    const saved = await updateStatus(order.id, status);
++    onSaved(saved);
+     onClose();
+@@ -103,2 +104,2 @@ export function StatusModal({ order, onClose }: Props) {
+-  const title = 'Статус';
++  const title = 'Статус заказа';
+   const isClosed = status === 'closed';
+@@ -118,2 +119,2 @@ >> StatusModal › JSX
+-      <Select value={status} onChange={setStatus} />
++      <Select value={status} onChange={setStatus} disabled={isSaving} />
+       <Button onClick={handleSubmit}>Сохранить</Button>
+`),
+  },
+
   // Узкая шапка: в первом блоке обрезается папка, во втором и имя файла.
   'long-path': {
     width: 360,

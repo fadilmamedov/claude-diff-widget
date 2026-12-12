@@ -142,6 +142,9 @@
 .dv-gap .dv-c {
   font-size: 12px;
 }
+.dv-gap-label {
+  color: var(--text-secondary,#5f5e5a);
+}
 .dv-gap .ti {
   font-size: 14px;
   display: block;

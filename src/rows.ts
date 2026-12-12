@@ -1,15 +1,21 @@
 import type { Fragment, Hunk, Row, Segment, Table } from './types';
 
+// Пустой кусок перед первой строкой файла: от него считается пропуск над первым куском.
+const FILE_START: Hunk = { oldStart: 0, newStart: 0, label: '', lines: [] };
+
 /**
  * Строит таблицу дифа: строки всех кусков с номерами в старой и новой версии и
- * разделители между кусками. Каждый кусок подсвечивается двумя сегментами: старая
+ * разделители между кусками; над первым куском разделитель есть, только если у него
+ * есть подпись. Каждый кусок подсвечивается двумя сегментами: старая
  * версия даёт подсветку удалённым строкам, новая — добавленным и контексту.
  */
 export function diffTable(hunks: Hunk[]): Table {
   const rows: Row[] = [];
   const segments: Segment[] = [];
   hunks.forEach((hunk, index) => {
-    if (index > 0) rows.push({ kind: 'gap', hidden: hiddenLines(hunks[index - 1], hunk) });
+    if (index > 0 || hunk.label) {
+      rows.push({ kind: 'gap', label: hunk.label, hidden: hiddenLines(hunks[index - 1] ?? FILE_START, hunk) });
+    }
     const oldSide: Segment = { lines: [], map: [] };
     const newSide: Segment = { lines: [], map: [] };
     let oldNo = hunk.oldStart;
@@ -54,14 +60,15 @@ function hunkRanges({ oldStart, newStart, lines }: Hunk): { first: number; end: 
   ];
 }
 
-/** Строит таблицу кода: строки фрагментов с номерами, выделение и разделители между фрагментами. */
+/** Строит таблицу кода: строки фрагментов с номерами, выделение и разделители по тем же правилам, что в дифе. */
 export function codeTable(fragments: Fragment[], marked: Set<number>): Table {
   const rows: Row[] = [];
   const segments: Segment[] = [];
   fragments.forEach((fragment, index) => {
-    if (index > 0) {
+    if (index > 0 || fragment.label) {
       const prev = fragments[index - 1];
-      rows.push({ kind: 'gap', hidden: fragment.start - (prev.start + prev.lines.length) });
+      const prevEnd = prev ? prev.start + prev.lines.length : 1;
+      rows.push({ kind: 'gap', label: fragment.label, hidden: fragment.start - prevEnd });
     }
     const segment: Segment = { lines: fragment.lines, map: [] };
     fragment.lines.forEach((text, i) => {

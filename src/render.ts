@@ -36,8 +36,9 @@ export function mount(anchor: Element, file: string, lang: string | undefined, {
 
 function rowHtml(row: Row, columns: 1 | 2, codeHtml: string): string {
   if (row.kind === 'gap') {
-    const label = row.hidden > 0 ? `${row.hidden} ${plural(row.hidden, 'строка', 'строки', 'строк')}` : '';
-    return `<div class="dv-r dv-gap">${'<span class="dv-n"><i class="ti ti-dots" aria-hidden="true"></i></span>'.repeat(columns)}<span></span><span class="dv-c">${label}</span></div>`;
+    const label = row.label ? `<span class="dv-gap-label">${escapeHtml(row.label)}</span>` : '';
+    const hidden = row.hidden > 0 ? `${row.hidden} ${plural(row.hidden, 'строка', 'строки', 'строк')}` : '';
+    return `<div class="dv-r dv-gap">${'<span class="dv-n"><i class="ti ti-dots" aria-hidden="true"></i></span>'.repeat(columns)}<span></span><span class="dv-c">${[label, hidden].filter(Boolean).join(' · ')}</span></div>`;
   }
   const numbers = columns === 2 ? `<span class="dv-n">${row.oldNo}</span><span class="dv-n">${row.newNo}</span>` : `<span class="dv-n">${row.newNo}</span>`;
   const cls = row.type === '+' ? ' dv-add' : row.type === '-' ? ' dv-del' : row.type === 'mark' ? ' dv-mark' : '';

@@ -8,12 +8,16 @@ export interface DiffLine {
 export interface Hunk {
   oldStart: number;
   newStart: number;
+  /** Подпись для разделителя над куском, может быть пустой. */
+  label: string;
   lines: DiffLine[];
 }
 
 /** Фрагмент файла в режиме кода: строки подряд, начиная со строки start. */
 export interface Fragment {
   start: number;
+  /** Подпись для разделителя над фрагментом, может быть пустой. */
+  label: string;
   lines: string[];
 }
 
@@ -26,9 +30,10 @@ export interface LineRow {
   newNo: number | '';
 }
 
-/** Разделитель между кусками или фрагментами с числом пропущенных строк. */
+/** Разделитель над куском или фрагментом: подпись агента и число пропущенных строк. */
 export interface GapRow {
   kind: 'gap';
+  label: string;
   hidden: number;
 }
 

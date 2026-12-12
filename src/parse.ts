@@ -3,14 +3,16 @@ import type { Fragment, Hunk } from './types';
 /**
  * Разбирает фрагмент `git diff` на куски. Всё до первого заголовка `@@` (строки
  * `diff --git`, `index`, `---`, `+++`) и строки `\ No newline at end of file` пропускаются.
+ * После заголовка может идти подпись: `@@ -a,b +c,d @@ >> подпись`. Текст без `>>`
+ * дописывает сам git, он пропускается.
  */
 export function parseDiff(diff: string): Hunk[] {
   const hunks: Hunk[] = [];
   let hunk: Hunk | null = null;
   for (const raw of diff.replace(/\r\n/g, '\n').split('\n')) {
-    const header = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    const header = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(?:\s*>>(.*))?/);
     if (header) {
-      hunk = { oldStart: +header[1], newStart: +header[2], lines: [] };
+      hunk = { oldStart: +header[1], newStart: +header[2], label: (header[3] ?? '').trim(), lines: [] };
       hunks.push(hunk);
       continue;
     }
@@ -29,20 +31,20 @@ export function parseDiff(diff: string): Hunk[] {
 
 /**
  * Разбирает текст блока кода на фрагменты. Каждый фрагмент начинается со строки
- * `@@ N @@`; строки до первой такой строки начинаются с номера start.
+ * `@@ N @@` или `@@ N @@ >> подпись`; строки до первой такой строки начинаются с номера start.
  */
 export function parseFragments(code: string, start: number): Fragment[] {
   const fragments: Fragment[] = [];
   let fragment: Fragment | null = null;
   for (const raw of code.replace(/\r\n/g, '\n').split('\n')) {
-    const header = raw.match(/^@@ (\d+) @@\s*$/);
+    const header = raw.match(/^@@ (\d+) @@\s*(?:>>(.*))?$/);
     if (header) {
-      fragment = { start: +header[1], lines: [] };
+      fragment = { start: +header[1], label: (header[2] ?? '').trim(), lines: [] };
       fragments.push(fragment);
       continue;
     }
     if (!fragment) {
-      fragment = { start, lines: [] };
+      fragment = { start, label: '', lines: [] };
       fragments.push(fragment);
     }
     fragment.lines.push(raw);

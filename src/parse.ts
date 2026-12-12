@@ -10,7 +10,7 @@ export function parseDiff(diff: string): Hunk[] {
   for (const raw of diff.replace(/\r\n/g, '\n').split('\n')) {
     const header = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
     if (header) {
-      hunk = { oldStart: +header[1], newStart: +header[2], lines: [], oldCount: 0 };
+      hunk = { oldStart: +header[1], newStart: +header[2], lines: [] };
       hunks.push(hunk);
       continue;
     }
@@ -23,7 +23,6 @@ export function parseDiff(diff: string): Hunk[] {
   for (const h of hunks) {
     // Отрезаются пустые строки в конце куска, в том числе та, что остаётся от переноса перед </script>.
     while (h.lines.length && h.lines[h.lines.length - 1].type === ' ' && h.lines[h.lines.length - 1].text === '') h.lines.pop();
-    h.oldCount = h.lines.filter((l) => l.type !== '+').length;
   }
   return hunks;
 }

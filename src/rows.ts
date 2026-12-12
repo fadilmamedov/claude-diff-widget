@@ -9,10 +9,7 @@ export function diffTable(hunks: Hunk[]): Table {
   const rows: Row[] = [];
   const segments: Segment[] = [];
   hunks.forEach((hunk, index) => {
-    if (index > 0) {
-      const prev = hunks[index - 1];
-      rows.push({ kind: 'gap', hidden: hunk.oldStart - (prev.oldStart + prev.oldCount) });
-    }
+    if (index > 0) rows.push({ kind: 'gap', hidden: hiddenLines(hunks[index - 1], hunk) });
     const oldSide: Segment = { lines: [], map: [] };
     const newSide: Segment = { lines: [], map: [] };
     let oldNo = hunk.oldStart;
@@ -32,6 +29,29 @@ export function diffTable(hunks: Hunk[]): Table {
     segments.push(oldSide, newSide);
   });
   return { rows, segments, columns: 2 };
+}
+
+/**
+ * Сколько строк пропущено между соседними кусками. Считается по обеим версиям и
+ * берётся большее: у нового файла нет старой версии, у удалённого — новой.
+ */
+function hiddenLines(prev: Hunk, next: Hunk): number {
+  const [prevOld, prevNew] = hunkRanges(prev);
+  const [nextOld, nextNew] = hunkRanges(next);
+  return Math.max(nextOld.first - prevOld.end, nextNew.first - prevNew.end);
+}
+
+/** Первая строка куска и строка сразу после него в старой и в новой версии. */
+function hunkRanges({ oldStart, newStart, lines }: Hunk): { first: number; end: number }[] {
+  const range = (start: number, count: number) => {
+    // Если в этой версии у куска нет строк, git пишет в заголовке номер строки перед ним.
+    const first = count ? start : start + 1;
+    return { first, end: first + count };
+  };
+  return [
+    range(oldStart, lines.filter((l) => l.type !== '+').length),
+    range(newStart, lines.filter((l) => l.type !== '-').length),
+  ];
 }
 
 /** Строит таблицу кода: строки фрагментов с номерами, выделение и разделители между фрагментами. */

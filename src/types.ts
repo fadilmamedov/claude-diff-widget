@@ -9,8 +9,6 @@ export interface Hunk {
   oldStart: number;
   newStart: number;
   lines: DiffLine[];
-  /** Сколько строк куска есть в старой версии файла (контекст и удалённые). */
-  oldCount: number;
 }
 
 /** Фрагмент файла в режиме кода: строки подряд, начиная со строки start. */

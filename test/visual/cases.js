@@ -85,6 +85,44 @@ export const cases = {
 `),
   },
 
+  // У нового файла все старые номера равны нулю, поэтому пропуски в 31 и 52 строки
+  // считаются по новым.
+  'diff-new-file-multi-hunk': {
+    highlighted: [true],
+    html: diff({ file: 'src/queue/worker.ts' }, String.raw`
+@@ -0,0 +1,4 @@
++import { Queue } from './queue';
++import { logger } from '../logger';
++
++const MAX_ATTEMPTS = 5;
+@@ -0,0 +36,3 @@
++export function backoff(attempt: number): number {
++  return Math.min(1000 * 2 ** attempt, 30_000);
++}
+@@ -0,0 +91,3 @@
++export function stop(queue: Queue): void {
++  queue.close();
++}
+`),
+  },
+
+  // git diff -U0: у куска только с добавленными строками старый номер указывает на
+  // строку перед ним, у куска только с удалёнными — новый. Пропуски в 10 и 11 строк.
+  'diff-no-context': {
+    highlighted: [true],
+    html: diff({ file: 'config/server.yml' }, String.raw`
+@@ -4,0 +5,2 @@
++  keep_alive: true
++  max_connections: 200
+@@ -15 +17 @@
+-  level: debug
++  level: info
+@@ -27,2 +28,0 @@
+-  legacy_auth: true
+-  legacy_port: 8081
+`),
+  },
+
   // Строка «\ No newline at end of file» должна пропускаться.
   'diff-deletions-only': {
     highlighted: [true],

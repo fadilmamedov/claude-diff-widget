@@ -5,7 +5,7 @@
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   color: #1f2328;
-  border: 0.5px solid var(--border,rgba(0,0,0,.1));
+  border: 0.5px solid rgba(0,0,0,.22);
   border-radius: 8px;
   background: #fff;
 }
@@ -23,8 +23,9 @@
   font-size: 12px;
   color: var(--text-secondary,#5f5e5a);
   padding: 6px 48px 6px 12px;
-  background: var(--bg-neutral,#f4f3ef);
-  border-bottom: 0.5px solid var(--border,rgba(0,0,0,.1));
+  /* Чуть темнее разделителя: он часто стоит сразу под шапкой и иначе с ней сливается. */
+  background: color-mix(in srgb,var(--bg-neutral,#f4f3ef) 97.5%,#000);
+  border-bottom: 0.5px solid rgba(0,0,0,.22);
   border-radius: 8px 8px 0 0;
 }
 .dv-path {
@@ -136,6 +137,8 @@
   color: #854F0B;
 }
 .dv-gap {
+  align-items: center;
+  padding: 2px 0;
   color: var(--text-muted,#888780);
   background: var(--bg-neutral,#f4f3ef);
 }

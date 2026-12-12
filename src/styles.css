@@ -136,6 +136,12 @@
 .dv-mark .dv-n {
   color: #854F0B;
 }
+.dv-mark-blue {
+  background: rgba(55,138,221,.15);
+}
+.dv-mark-blue .dv-n {
+  color: #185FA5;
+}
 .dv-gap {
   align-items: center;
   padding: 2px 0;

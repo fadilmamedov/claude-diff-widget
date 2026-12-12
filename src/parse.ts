@@ -55,7 +55,7 @@ export function parseFragments(code: string, start: number): Fragment[] {
   return fragments;
 }
 
-/** Разбирает `data-mark` вида `41-42,45` в набор номеров строк. */
+/** Разбирает `data-mark` или `data-mark-blue` вида `41-42,45` в набор номеров строк. */
 export function parseRanges(spec: string | undefined): Set<number> {
   const set = new Set<number>();
   for (const part of String(spec || '').split(',')) {

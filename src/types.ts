@@ -21,10 +21,10 @@ export interface Fragment {
   lines: string[];
 }
 
-/** Строка кода в таблице. В режиме кода oldNo не используется, а type бывает только ' ' или 'mark'. */
+/** Строка кода в таблице. В режиме кода oldNo не используется, а type бывает только ' ', 'mark' или 'mark-blue'. */
 export interface LineRow {
   kind: 'line';
-  type: '+' | '-' | ' ' | 'mark';
+  type: '+' | '-' | ' ' | 'mark' | 'mark-blue';
   text: string;
   oldNo: number | '';
   newNo: number | '';

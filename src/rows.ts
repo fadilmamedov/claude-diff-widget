@@ -60,8 +60,8 @@ function hunkRanges({ oldStart, newStart, lines }: Hunk): { first: number; end: 
   ];
 }
 
-/** Строит таблицу кода: строки фрагментов с номерами, выделение и разделители по тем же правилам, что в дифе. */
-export function codeTable(fragments: Fragment[], marked: Set<number>): Table {
+/** Строит таблицу кода: строки фрагментов с номерами, выделение и разделители по тем же правилам, что в дифе. Если строка есть в обоих наборах, она жёлтая. */
+export function codeTable(fragments: Fragment[], marked: Set<number>, markedBlue: Set<number>): Table {
   const rows: Row[] = [];
   const segments: Segment[] = [];
   fragments.forEach((fragment, index) => {
@@ -74,7 +74,7 @@ export function codeTable(fragments: Fragment[], marked: Set<number>): Table {
     fragment.lines.forEach((text, i) => {
       const no = fragment.start + i;
       segment.map.push(rows.length);
-      rows.push({ kind: 'line', type: marked.has(no) ? 'mark' : ' ', text, oldNo: '', newNo: no });
+      rows.push({ kind: 'line', type: marked.has(no) ? 'mark' : markedBlue.has(no) ? 'mark-blue' : ' ', text, oldNo: '', newNo: no });
     });
     segments.push(segment);
   });

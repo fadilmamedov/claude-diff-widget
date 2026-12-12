@@ -210,6 +210,24 @@ export async function sendReminders(invoices: Invoice[]) {
 `),
   },
 
+  // Два цвета выделения: отдельно, вплотную друг к другу и строка 33 в обоих
+  // наборах, она остаётся жёлтой.
+  'code-mark-blue': {
+    highlighted: [true],
+    html: code({ file: 'src/orders/StatusModal.tsx', mark: '32-33', 'mark-blue': '19,33-34' }, String.raw`
+@@ 18 @@ >> StatusModal
+  const [status, setStatus] = useState(order.status);
+  const [isSaving, setIsSaving] = useState(false);
+  const canEdit = order.owner === user.id;
+@@ 31 @@ >> StatusModal › handleSubmit
+    setIsSaving(true);
+    await updateStatus(order.id, status);
+    onClose();
+    notify('Статус обновлён');
+  };
+`),
+  },
+
   // Подписи в разделителях: над первым фрагментом разделитель появляется только из-за
   // подписи, у третьего подписи нет. Во втором блоке фрагмент начинается с первой
   // строки, поэтому видна одна подпись, и в ней экранируется HTML.

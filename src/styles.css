@@ -13,7 +13,7 @@
   margin-top: 16px;
 }
 
-/* Шапка: путь, иконка копирования и подсказка с полным путём */
+/* Шапка: путь и иконка копирования */
 .dv-h {
   position: relative;
   display: flex;
@@ -61,6 +61,78 @@
 .dv-copy.ti-x {
   color: #cf222e;
 }
+
+/* Меню действий */
+.dv-menu {
+  position: relative;
+  flex: none;
+  display: flex;
+  margin-left: auto;
+}
+.dv-menu-btn {
+  width: 22px;
+  margin: -2px 0;
+  border-radius: 5px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--text-muted,#888780);
+  cursor: pointer;
+}
+.dv-menu-btn:hover, .dv-open .dv-menu-btn {
+  color: var(--text-primary,#1f1e1d);
+  background: rgba(0,0,0,.07);
+}
+.dv-menu-btn.ti-check {
+  color: #1a7f37;
+}
+.dv-menu-btn.ti-x {
+  color: #cf222e;
+}
+.dv-menu-list {
+  display: none;
+  position: absolute;
+  z-index: 3;
+  top: 24px;
+  right: 0;
+  padding: 4px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 .5px rgba(0,0,0,.16), 0 4px 14px rgba(0,0,0,.12);
+  font-family: var(--font-sans,system-ui,sans-serif);
+  font-size: 13px;
+  white-space: nowrap;
+  color: #1f2328;
+}
+.dv-open .dv-menu-list {
+  display: block;
+}
+.dv-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  user-select: none;
+}
+.dv-menu-item:hover {
+  background: rgba(0,0,0,.06);
+}
+.dv-menu-item .ti {
+  width: 16px;
+  font-size: 15px;
+  color: var(--text-secondary,#5f5e5a);
+}
+.dv-menu-item .dv-menu-tick {
+  margin-left: 12px;
+  visibility: hidden;
+}
+.dv-menu-item[aria-checked="true"] .dv-menu-tick {
+  visibility: visible;
+}
+
+/* Подсказка с полным путём */
 .dv-tip {
   display: none;
   position: absolute;
@@ -97,7 +169,7 @@
 }
 .dv-r {
   display: grid;
-  grid-template-columns: var(--dv-cols);
+  grid-template-columns: var(--dv-cols) auto;
 }
 .dv-r > span {
   white-space: pre;
@@ -115,6 +187,20 @@
 }
 .dv-c {
   padding-right: 12px!important;
+}
+
+/* Перенос длинных строк: продолжение начинается с отступом --dv-hang */
+.dv-wrap .dv-t {
+  width: 100%;
+}
+.dv-wrap .dv-r {
+  grid-template-columns: var(--dv-cols) minmax(0,1fr);
+}
+.dv-wrap .dv-c {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-left: calc(4px + var(--dv-hang,0ch));
+  text-indent: calc(-1 * var(--dv-hang,0ch));
 }
 
 /* Добавленные, удалённые и выделенные строки, разделитель между кусками */

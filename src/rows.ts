@@ -80,3 +80,15 @@ export function codeTable(fragments: Fragment[], marked: Set<number>, markedBlue
   });
   return { rows, segments, columns: 1 };
 }
+
+/**
+ * Код для копирования, куски разделены пустой строкой. Из дифа берётся новая версия,
+ * а если её нет, потому что всё удалено, то старая.
+ */
+export function codeToCopy(rows: Row[]): string {
+  const hasNew = rows.some((row) => row.kind === 'line' && row.type !== '-');
+  return rows
+    .filter((row, i) => (row.kind === 'gap' ? i > 0 : row.type !== '-' || !hasNew))
+    .map((row) => (row.kind === 'gap' ? '' : row.text))
+    .join('\n');
+}

@@ -2,7 +2,7 @@ import { escapeHtml } from './html';
 
 /**
  * HTML шапки: путь, разделённый на папку и имя файла (папка обрезается первой),
- * иконка копирования и скрытая подсказка с полным путём. Без пути шапки нет.
+ * иконка копирования, меню действий и скрытая подсказка с полным путём. Без пути шапки нет.
  */
 export function headerHtml(file: string): string {
   if (!file) return '';
@@ -11,11 +11,16 @@ export function headerHtml(file: string): string {
   const name = file.slice(slash);
   return `<div class="dv-h"><span class="dv-path">${dir ? `<span class="dv-dir">${escapeHtml(dir)}</span>` : ''}<span class="dv-name">${escapeHtml(name)}</span></span>`
     + '<i class="ti ti-copy dv-copy" role="button" tabindex="0" title="Скопировать путь" aria-label="Скопировать путь"></i>'
+    + '<span class="dv-menu"><i class="ti ti-dots dv-menu-btn" role="button" tabindex="0" title="Действия" aria-label="Действия"></i>'
+    + '<span class="dv-menu-list" role="menu">'
+    + '<span class="dv-menu-item dv-wrap-item" role="menuitemcheckbox" aria-checked="false"><i class="ti ti-text-wrap"></i>Переносить строки<i class="ti ti-check dv-menu-tick"></i></span>'
+    + '<span class="dv-menu-item dv-code-item" role="menuitem"><i class="ti ti-copy"></i>Скопировать код</span>'
+    + '</span></span>'
     + `<span class="dv-tip">${escapeHtml(file)}</span></div>`;
 }
 
-/** Подсказка при наведении, только если путь обрезан, и копирование пути с галочкой на полторы секунды. */
-export function bindHeader(root: HTMLElement, file: string): void {
+/** Подсказка при наведении, только если путь обрезан, копирование пути и меню действий. code — то, что копирует пункт меню. */
+export function bindHeader(root: HTMLElement, file: string, code: string): void {
   const header = root.querySelector<HTMLElement>('.dv-h');
   if (!header) return;
   const path = header.querySelector<HTMLElement>('.dv-path')!;
@@ -26,13 +31,44 @@ export function bindHeader(root: HTMLElement, file: string): void {
   path.addEventListener('mouseleave', () => header.classList.remove('dv-cut'));
 
   const icon = header.querySelector<HTMLElement>('.dv-copy')!;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  icon.addEventListener('click', async () => {
-    const ok = await copyText(file);
-    icon.className = `ti ${ok ? 'ti-check' : 'ti-x'} dv-copy`;
-    clearTimeout(timer);
-    timer = setTimeout(() => { icon.className = 'ti ti-copy dv-copy'; }, 1500);
+  const showPathResult = resultIcon(icon, 'ti-copy');
+  icon.addEventListener('click', async () => showPathResult(await copyText(file)));
+
+  bindMenu(root, header.querySelector<HTMLElement>('.dv-menu')!, code);
+}
+
+function bindMenu(root: HTMLElement, menu: HTMLElement, code: string): void {
+  const button = menu.querySelector<HTMLElement>('.dv-menu-btn')!;
+  const close = () => menu.classList.remove('dv-open');
+  button.addEventListener('click', () => menu.classList.toggle('dv-open'));
+  document.addEventListener('click', (event) => { if (!menu.contains(event.target as Node)) close(); });
+
+  const wrapItem = menu.querySelector<HTMLElement>('.dv-wrap-item')!;
+  wrapItem.addEventListener('click', () => {
+    wrapItem.setAttribute('aria-checked', String(root.classList.toggle('dv-wrap')));
+    close();
   });
+
+  // Меню сразу закрывается, поэтому результат виден на его кнопке.
+  const showCodeResult = resultIcon(button, 'ti-dots');
+  menu.querySelector('.dv-code-item')!.addEventListener('click', async () => {
+    close();
+    showCodeResult(await copyText(code));
+  });
+}
+
+/** Заменяет иконку галочкой или крестиком на полторы секунды. */
+function resultIcon(icon: HTMLElement, normal: string): (ok: boolean) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const set = (name: string) => {
+    icon.classList.remove(normal, 'ti-check', 'ti-x');
+    icon.classList.add(name);
+  };
+  return (ok) => {
+    set(ok ? 'ti-check' : 'ti-x');
+    clearTimeout(timer);
+    timer = setTimeout(() => set(normal), 1500);
+  };
 }
 
 // Буфер обмена может быть недоступен в iframe, тогда копируется через выделение текста.

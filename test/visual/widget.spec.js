@@ -56,3 +56,56 @@ test('\\\\u в блоке превращается в \\u, остальные с
   expect(lines[2]).toBe(`const lines = (text: string) => text.split('${BS}n');`);
   expect(lines[3]).toBe(`const tempDir = 'C:${BS}${BS}temp';`);
 });
+
+test('меню: открытие, закрытие и перенос строк', async ({ page }) => {
+  const root = await openCase(page, 'long-lines', cases['long-lines']);
+  const blocks = page.locator('.dv');
+  const menu = blocks.nth(0).locator('.dv-menu-list');
+
+  await blocks.nth(0).locator('.dv-menu-btn').click();
+  await expect(menu).toBeVisible();
+  await expect(root).toHaveScreenshot('menu-open.png');
+
+  // Нажатие мимо меню закрывает его, в том числе на кнопку соседнего меню.
+  await blocks.nth(1).locator('.dv-menu-btn').click();
+  await expect(menu).toBeHidden();
+  await blocks.nth(1).locator('.dv-wrap-item').click();
+  await expect(blocks.nth(0)).not.toHaveClass(/dv-wrap/);
+
+  await blocks.nth(0).locator('.dv-menu-btn').click();
+  await blocks.nth(0).locator('.dv-wrap-item').click();
+  await expect(menu).toBeHidden();
+  await page.mouse.move(0, 0);
+  for (const i of [0, 1]) {
+    const overflow = await blocks.nth(i).locator('.dv-b').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow, 'прокрутки по горизонтали нет').toBe(0);
+  }
+  await expect(root).toHaveScreenshot('wrap.png');
+
+  // У включённого переноса в меню галочка, повторное нажатие его выключает.
+  await blocks.nth(0).locator('.dv-menu-btn').click();
+  await expect(blocks.nth(0).locator('.dv-menu-tick')).toBeVisible();
+  await blocks.nth(0).locator('.dv-wrap-item').click();
+  await expect(blocks.nth(0)).not.toHaveClass(/dv-wrap/);
+});
+
+test('меню копирует код: новая версия из диффа, старая у удалённого файла', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openCase(page, 'copy-code', {
+    html: [
+      '<script type="text/x-diff" data-file="a.ts">\n@@ -5,3 +5,3 @@ >> load()\n const a = 1;\n-const b = 2;\n+const b = a < 3;\n\n@@ -20,1 +20,1 @@\n-old();\n+next();\n</script>',
+      '<script type="text/x-diff" data-file="b.ts">\n@@ -1,2 +0,0 @@\n-const gone = 1;\n-use(gone);\n</script>',
+      '<script type="text/x-code" data-file="c.ts">\n@@ 3 @@\n  one();\n@@ 9 @@\n  two();\n</script>',
+    ].join('\n'),
+  });
+  const expected = ['const a = 1;\nconst b = a < 3;\n\nnext();', 'const gone = 1;\nuse(gone);', '  one();\n\n  two();'];
+  for (const [i, text] of expected.entries()) {
+    const button = page.locator('.dv-menu-btn').nth(i);
+    await button.click();
+    await page.locator('.dv-code-item').nth(i).click();
+    await expect(button).toHaveClass(/ti-check/);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+    await expect(page.locator('.dv-menu-list').nth(i)).toBeHidden();
+  }
+  await expect(page.locator('.dv-menu-btn').last()).toHaveClass(/ti-dots/, { timeout: 3000 });
+});

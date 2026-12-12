@@ -332,6 +332,30 @@ export function AnExtremelyLongComponentNameThatDoesNotFitIntoTheHeader() {
     ].join('\n'),
   },
 
+  // Длинные строки для переноса: отступ пробелами, табуляцией и без пробелов внутри,
+  // длинная подпись в разделителе.
+  'long-lines': {
+    width: 480,
+    highlighted: [true, true],
+    html: [
+      diff({ file: 'src/orders/status.ts' }, String.raw`
+@@ -12,3 +12,3 @@ >> createStatusFormatter() › formatStatusWithOwnerAndDate()
+   const owner = order.owner ?? 'никто';
+-    const label = status === 'done' ? 'Готово' : status === 'review' ? 'На проверке' : 'Черновик';
++    const label = status === 'done' ? 'Готово' : status === 'review' ? 'На проверке' : status === 'rejected' ? 'Отклонено' : 'Черновик';
+   return label;
+`),
+      code({ file: 'internal/report/build.go', mark: '21' }, String.raw`
+@@ 20 @@
+	if err != nil {
+		return nil, fmt.Errorf("build report for customer %s between %s and %s: %w", customer.Name, from, to, err)
+	}
+@@ 40 @@
+const url = "https://reports.example.test/v1/customers/monthly/summary/with-a-very-long-address-without-spaces"
+`),
+    ].join('\n'),
+  },
+
   // Агент пишет \u как \\u, скрипт превращает \\u обратно в \u;
   // остальные обратные слеши остаются как есть.
   'escaped-u': {

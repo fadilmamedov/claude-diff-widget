@@ -1,6 +1,7 @@
 import { bindHeader, headerHtml } from './header';
 import { highlight, langFromPath } from './highlight';
 import { escapeHtml } from './html';
+import { codeToCopy } from './rows';
 import CSS from './styles.css';
 import type { Row, Table } from './types';
 
@@ -17,9 +18,9 @@ export function mount(anchor: Element, file: string, lang: string | undefined, {
   // Ширина колонок номеров — по самому длинному номеру в блоке.
   const maxNo = rows.reduce((max, r) => (r.kind === 'line' ? Math.max(max, Number(r.oldNo) || 0, Number(r.newNo) || 0) : max), 1);
   const nw = `calc(${String(maxNo).length}ch + 12px)`;
-  root.style.setProperty('--dv-cols', columns === 2 ? `${nw} ${nw} 18px auto` : `${nw} 10px auto`);
+  root.style.setProperty('--dv-cols', columns === 2 ? `${nw} ${nw} 18px` : `${nw} 10px`);
   root.innerHTML = headerHtml(file) + '<div class="dv-b"><div class="dv-t"></div></div>';
-  bindHeader(root, file);
+  bindHeader(root, file, codeToCopy(rows));
 
   const table = root.querySelector('.dv-t')!;
   const draw = (html: (string | undefined)[] = []) => {
@@ -44,7 +45,18 @@ function rowHtml(row: Row, columns: 1 | 2, codeHtml: string): string {
   const cls = row.type === '+' ? ' dv-add' : row.type === '-' ? ' dv-del' : row.type === 'mark' ? ' dv-mark' : row.type === 'mark-blue' ? ' dv-mark-blue' : '';
   const mark = columns === 1 ? '' : row.type === '-' ? '−' : row.type === '+' ? '+' : '';
   // Пустой строке нужен пробел, иначе у неё не будет высоты.
-  return `<div class="dv-r${cls}">${numbers}<span class="dv-m">${mark}</span><span class="dv-c">${codeHtml || ' '}</span></div>`;
+  return `<div class="dv-r${cls}">${numbers}<span class="dv-m">${mark}</span><span class="dv-c" style="--dv-hang:${hangingIndent(row.text)}ch">${codeHtml || ' '}</span></div>`;
+}
+
+/**
+ * Отступ продолжения перенесённой строки: чуть правее её начала, но не больше 24
+ * символов, чтобы в узком виджете осталось место для кода. Если строка начинается с
+ * табуляции, отступ кратен её ширине (8), иначе позиции табуляции сдвинутся.
+ */
+function hangingIndent(text: string): number {
+  const indent = text.match(/^\s*/)![0];
+  const tabs = indent.split('\t').length - 1;
+  return Math.min(tabs ? (tabs + 1) * 8 : indent.length + 2, 24);
 }
 
 function plural(n: number, one: string, few: string, many: string): string {

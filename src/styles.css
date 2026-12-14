@@ -203,6 +203,14 @@
   text-indent: calc(-1 * var(--dv-hang,0ch));
 }
 
+/* Выделенная часть строки: линия нарисована фоном, поэтому код не сдвигается */
+.dv-u {
+  padding-bottom: 1px;
+  background: linear-gradient(#57606a,#57606a) 0 100%/100% 2px no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
 /* Добавленные, удалённые и выделенные строки, разделитель между кусками */
 .dv-add {
   background: rgba(29,158,117,.14);

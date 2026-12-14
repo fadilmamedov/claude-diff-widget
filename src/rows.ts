@@ -28,6 +28,7 @@ export function diffTable(hunks: Hunk[]): Table {
         kind: 'line',
         type: line.type,
         text: line.text,
+        marks: line.marks,
         oldNo: line.type === '+' ? '' : oldNo++,
         newNo: line.type === '-' ? '' : newNo++,
       });
@@ -70,11 +71,11 @@ export function codeTable(fragments: Fragment[], marked: Set<number>, markedBlue
       const prevEnd = prev ? prev.start + prev.lines.length : 1;
       rows.push({ kind: 'gap', label: fragment.label, hidden: fragment.start - prevEnd });
     }
-    const segment: Segment = { lines: fragment.lines, map: [] };
-    fragment.lines.forEach((text, i) => {
+    const segment: Segment = { lines: fragment.lines.map((line) => line.text), map: [] };
+    fragment.lines.forEach(({ text, marks }, i) => {
       const no = fragment.start + i;
       segment.map.push(rows.length);
-      rows.push({ kind: 'line', type: marked.has(no) ? 'mark' : markedBlue.has(no) ? 'mark-blue' : ' ', text, oldNo: '', newNo: no });
+      rows.push({ kind: 'line', type: marked.has(no) ? 'mark' : markedBlue.has(no) ? 'mark-blue' : ' ', text, marks, oldNo: '', newNo: no });
     });
     segments.push(segment);
   });

@@ -109,3 +109,48 @@ test('меню копирует код: новая версия из диффа,
   }
   await expect(page.locator('.dv-menu-btn').last()).toHaveClass(/ti-dots/, { timeout: 3000 });
 });
+
+test('метки ⟦…⟧ вырезаются из кода и при копировании, выделяется то, что внутри', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openCase(page, 'diff-underline', cases['diff-underline']);
+  expect(await page.locator('.dv-u').allTextContents()).toEqual([
+    'user: User', 'discount', 'discount', 'discount', 'Discount', 'discount ?? 0', 'total,', '0',
+  ]);
+
+  await page.locator('.dv-menu-btn').click();
+  await page.locator('.dv-code-item').click();
+  await expect(page.locator('.dv-menu-btn')).toHaveClass(/ti-check/);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe([
+    'function finalPrice(order: Order, user: User) {',
+    '  const discount = getDiscount(order, user);',
+    '  const total = order.total - (discount ?? 0);',
+    '  return Math.max(',
+    '    total,',
+    '    0,',
+    '  );',
+    '}',
+    '// метка без пары: ⟦ как есть',
+  ].join('\n'));
+});
+
+test('метки не меняют подсветку, а линия продолжается на перенесённой строке', async ({ page }) => {
+  const line = "const label = status === 'done' ? 'Готово' : status === 'review' ? 'На проверке' : 'Черновик';";
+  const marked = line.replace("status === 'review' ? 'На проверке'", (part) => `⟦${part}⟧`);
+  const root = await openCase(page, 'underline-wrap', {
+    width: 480,
+    html: [line, marked].map((text) => `<script type="text/x-code" data-file="a.ts">\n${text}\n</script>`).join('\n'),
+  });
+  const colors = await page.locator('.dv-c').evaluateAll((cells) => cells.map((cell) => {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    const result = [];
+    while (walker.nextNode()) for (const char of walker.currentNode.data) result.push(char + getComputedStyle(walker.currentNode.parentElement).color);
+    return result;
+  }));
+  expect(colors[1]).toEqual(colors[0]);
+
+  await page.locator('.dv-menu-btn').nth(1).click();
+  await page.locator('.dv-wrap-item').nth(1).click();
+  await page.mouse.move(0, 0);
+  expect(await page.locator('.dv-u').evaluate((el) => el.getClientRects().length)).toBeGreaterThan(1);
+  await expect(root.locator('.dv').nth(1)).toHaveScreenshot('underline-wrap.png');
+});

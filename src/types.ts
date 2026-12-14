@@ -1,7 +1,24 @@
-/** Строка куска дифа: добавленная, удалённая или контекст. */
-export interface DiffLine {
-  type: '+' | '-' | ' ';
+/** Выделенная агентом часть строки: символы с from до to, не включая to. */
+export interface MarkRange {
+  from: number;
+  to: number;
+}
+
+/** Строка кода без меток `⟦…⟧` и части, которые были в них. Части идут по порядку и не пересекаются. */
+export interface CodeLine {
   text: string;
+  marks: MarkRange[];
+}
+
+/** Строка куска дифа: добавленная, удалённая или контекст. */
+export interface DiffLine extends CodeLine {
+  type: '+' | '-' | ' ';
+}
+
+/** Кусочек строки одного цвета. Без подсветки вся строка — один кусочек без цвета. */
+export interface Token {
+  text: string;
+  color?: string;
 }
 
 /** Кусок дифа: строки между заголовками `@@ -a,b +c,d @@`. */
@@ -18,14 +35,13 @@ export interface Fragment {
   start: number;
   /** Подпись для разделителя над фрагментом, может быть пустой. */
   label: string;
-  lines: string[];
+  lines: CodeLine[];
 }
 
 /** Строка кода в таблице. В режиме кода oldNo не используется, а type бывает только ' ', 'mark' или 'mark-blue'. */
-export interface LineRow {
+export interface LineRow extends CodeLine {
   kind: 'line';
   type: '+' | '-' | ' ' | 'mark' | 'mark-blue';
-  text: string;
   oldNo: number | '';
   newNo: number | '';
 }

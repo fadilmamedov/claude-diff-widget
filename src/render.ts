@@ -1,9 +1,9 @@
 import { bindHeader, headerHtml } from './header';
 import { highlight, langFromPath } from './highlight';
-import { escapeHtml } from './html';
+import { codeHtml, escapeHtml } from './html';
 import { codeToCopy } from './rows';
 import CSS from './styles.css';
-import type { Row, Table } from './types';
+import type { Row, Table, Token } from './types';
 
 /**
  * Вставляет виджет перед блоком anchor и сразу рисует строки без подсветки;
@@ -23,8 +23,8 @@ export function mount(anchor: Element, file: string, lang: string | undefined, {
   bindHeader(root, file, codeToCopy(rows));
 
   const table = root.querySelector('.dv-t')!;
-  const draw = (html: (string | undefined)[] = []) => {
-    table.innerHTML = rows.map((row, i) => rowHtml(row, columns, html[i] ?? escapeHtml(row.kind === 'line' ? row.text : ''))).join('');
+  const draw = (tokens: (Token[] | undefined)[] = []) => {
+    table.innerHTML = rows.map((row, i) => rowHtml(row, columns, tokens[i])).join('');
   };
   draw();
 
@@ -35,7 +35,7 @@ export function mount(anchor: Element, file: string, lang: string | undefined, {
     .catch((error) => console.warn('diff-widget: highlighting skipped', error));
 }
 
-function rowHtml(row: Row, columns: 1 | 2, codeHtml: string): string {
+function rowHtml(row: Row, columns: 1 | 2, tokens?: Token[]): string {
   if (row.kind === 'gap') {
     const label = row.label ? `<span class="dv-gap-label">${escapeHtml(row.label)}</span>` : '';
     const hidden = row.hidden > 0 ? `${row.hidden} ${plural(row.hidden, 'строка', 'строки', 'строк')}` : '';
@@ -45,7 +45,7 @@ function rowHtml(row: Row, columns: 1 | 2, codeHtml: string): string {
   const cls = row.type === '+' ? ' dv-add' : row.type === '-' ? ' dv-del' : row.type === 'mark' ? ' dv-mark' : row.type === 'mark-blue' ? ' dv-mark-blue' : '';
   const mark = columns === 1 ? '' : row.type === '-' ? '−' : row.type === '+' ? '+' : '';
   // Пустой строке нужен пробел, иначе у неё не будет высоты.
-  return `<div class="dv-r${cls}">${numbers}<span class="dv-m">${mark}</span><span class="dv-c" style="--dv-hang:${hangingIndent(row.text)}ch">${codeHtml || ' '}</span></div>`;
+  return `<div class="dv-r${cls}">${numbers}<span class="dv-m">${mark}</span><span class="dv-c" style="--dv-hang:${hangingIndent(row.text)}ch">${codeHtml(tokens ?? [{ text: row.text }], row.marks) || ' '}</span></div>`;
 }
 
 /**

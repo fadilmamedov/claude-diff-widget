@@ -6,7 +6,7 @@ Renders code inside Claude's `show_widget` sandbox with line numbers and syntax 
 
 ```html
 <script type="text/x-diff" data-file="src/app.tsx">
-@@ -11,3 +11,3 @@
+@@ -11,3 +11,3 @@ >> App
  const a = 1;
 -const b = 2;
 +const b = 3;
@@ -20,19 +20,28 @@ function save() {
   const b = 2;
   return b;
 </script>
-<script src="https://cdn.jsdelivr.net/gh/fadilmamedov/claude-diff-widget@v5/dist/diff.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/fadilmamedov/claude-diff-widget@v12/dist/diff.js"></script>
 ```
 
-Each block renders in place; a widget can hold several blocks of both kinds. Several hunks of a diff, or several fragments of a file (each starting with an `@@ N @@` line, N being its first line number), are separated by a row with the number of skipped lines. The header shows the file path on one line, with the directory truncated first when it does not fit, a copy icon, and the full path on hover.
+Each block renders in place; a widget can hold several blocks of both kinds. Several hunks of a diff, or several fragments of a file (each starting with an `@@ N @@` line, N being its first line number), are separated by a row with the number of skipped lines. Text after `>>` in an `@@` line becomes a label in that row, e.g. the name of the enclosing function. The header shows the file path on one line, with the directory truncated first when it does not fit, a copy icon, the full path on hover, and a menu that wraps long lines and copies the code.
 
 | Attribute | Meaning |
 | --- | --- |
 | `data-file` | File path in the header; also picks the language by extension |
 | `data-start` | Code only: first line number when the block has no `@@ N @@` lines |
 | `data-mark` | Code only: lines and ranges to mark, comma-separated, e.g. `41-42,45` |
+| `data-mark-blue` | Code only: the same in a second color, blue; a line listed in both stays yellow |
 | `data-lang` | Shiki language id when the extension is missing or ambiguous |
 
 Without `data-file` the header is omitted.
+
+To underline part of the code, such as a variable or an expression, wrap it in `⟦…⟧`. This works in both kinds of blocks:
+
+```
+const timer = setTimeout(abort, ⟦timeout⟧);
+```
+
+The script removes the brackets before highlighting, so they affect neither the colors nor the copied code. A bracket without a pair is shown as is.
 
 Notes:
 

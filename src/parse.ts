@@ -1,4 +1,9 @@
+import { extractMarks } from './marks';
 import type { Fragment, Hunk } from './types';
+
+// Куски и фрагменты, из которых ещё не вырезаны метки `⟦…⟧`.
+type RawHunk = Omit<Hunk, 'lines'> & { lines: { type: '+' | '-' | ' '; text: string }[] };
+type RawFragment = Omit<Fragment, 'lines'> & { lines: string[] };
 
 /**
  * Разбирает фрагмент `git diff` на куски. Всё до первого заголовка `@@` (строки
@@ -7,8 +12,8 @@ import type { Fragment, Hunk } from './types';
  * дописывает сам git, он пропускается.
  */
 export function parseDiff(diff: string): Hunk[] {
-  const hunks: Hunk[] = [];
-  let hunk: Hunk | null = null;
+  const hunks: RawHunk[] = [];
+  let hunk: RawHunk | null = null;
   for (const raw of diff.replace(/\r\n/g, '\n').split('\n')) {
     const header = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(?:\s*>>(.*))?/);
     if (header) {
@@ -26,7 +31,10 @@ export function parseDiff(diff: string): Hunk[] {
     // Отрезаются пустые строки в конце куска, в том числе та, что остаётся от переноса перед </script>.
     while (h.lines.length && h.lines[h.lines.length - 1].type === ' ' && h.lines[h.lines.length - 1].text === '') h.lines.pop();
   }
-  return hunks;
+  return hunks.map((h) => {
+    const lines = extractMarks(h.lines.map((l) => l.text));
+    return { ...h, lines: h.lines.map(({ type }, i) => ({ type, ...lines[i] })) };
+  });
 }
 
 /**
@@ -34,8 +42,8 @@ export function parseDiff(diff: string): Hunk[] {
  * `@@ N @@` или `@@ N @@ >> подпись`; строки до первой такой строки начинаются с номера start.
  */
 export function parseFragments(code: string, start: number): Fragment[] {
-  const fragments: Fragment[] = [];
-  let fragment: Fragment | null = null;
+  const fragments: RawFragment[] = [];
+  let fragment: RawFragment | null = null;
   for (const raw of code.replace(/\r\n/g, '\n').split('\n')) {
     const header = raw.match(/^@@ (\d+) @@\s*(?:>>(.*))?$/);
     if (header) {
@@ -52,7 +60,7 @@ export function parseFragments(code: string, start: number): Fragment[] {
   for (const f of fragments) {
     while (f.lines.length && f.lines[f.lines.length - 1] === '') f.lines.pop();
   }
-  return fragments;
+  return fragments.map((f) => ({ ...f, lines: extractMarks(f.lines) }));
 }
 
 /** Разбирает `data-mark` или `data-mark-blue` вида `41-42,45` в набор номеров строк. */

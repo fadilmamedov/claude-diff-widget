@@ -273,6 +273,48 @@ import { Badge } from '../ui/Badge';
 `),
   },
 
+  // Метки ⟦…⟧ в диффе: на всех видах строк, на выражении из нескольких токенов,
+  // два места в строке, выделение на две строки и метка без пары, которая видна как есть.
+  'diff-underline': {
+    highlighted: [true],
+    html: diff({ file: 'src/cart/price.ts' }, String.raw`
+@@ -21,7 +21,9 @@ >> finalPrice()
+ function finalPrice(order: Order, ⟦user: User⟧) {
+-  const ⟦discount⟧ = getDiscount(order);
+-  return order.total - ⟦discount⟧;
++  const ⟦discount⟧ = get⟦Discount⟧(order, user);
++  const total = order.total - (⟦discount ?? 0⟧);
++  return Math.max(
++    ⟦total,
++    0⟧,
++  );
+ }
+ // метка без пары: ⟦ как есть
+`),
+  },
+
+  // Метки в коде: на обычной, жёлтой и голубой строках, во втором блоке без подсветки
+  // синтаксиса и с символами, которые экранируются в HTML.
+  'code-underline': {
+    highlighted: [true, false],
+    html: [
+      code({ file: 'src/api/request.ts', mark: '10', 'mark-blue': '12' }, String.raw`
+@@ 8 @@
+const ⟦timeout⟧ = options.timeout ?? 5000;
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), ⟦timeout⟧);
+try {
+  return await fetch(url, { signal: ⟦controller.signal⟧ });
+} finally {
+  clearTimeout(⟦timer⟧);
+}
+`),
+      code({ file: 'docs/notes.txt', start: 1 }, String.raw`
+Поле ⟦<Select> & "Статус"⟧ закрыто на время сохранения.
+`),
+    ].join('\n'),
+  },
+
   // Узкая шапка: в первом блоке обрезается папка, во втором и имя файла.
   'long-path': {
     width: 360,

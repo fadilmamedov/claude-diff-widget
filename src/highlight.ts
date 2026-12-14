@@ -3,8 +3,7 @@
 import { createHighlighterCore, type HighlighterCore, type LanguageRegistration } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 import githubLight from '@shikijs/themes/github-light';
-import { escapeHtml } from './html';
-import type { Segment } from './types';
+import type { Segment, Token } from './types';
 
 const THEME = 'github-light';
 
@@ -33,17 +32,17 @@ export function langFromPath(file: string): string | undefined {
 }
 
 /**
- * Подсвечивает сегменты и возвращает HTML для строк таблицы: rowCount элементов,
+ * Подсвечивает сегменты и возвращает цветные кусочки для строк таблицы: rowCount элементов,
  * где строки, не попавшие ни в один сегмент, остаются undefined.
  */
-export async function highlight(lang: string, segments: Segment[], rowCount: number): Promise<(string | undefined)[]> {
+export async function highlight(lang: string, segments: Segment[], rowCount: number): Promise<(Token[] | undefined)[]> {
   const highlighter = await getHighlighter(lang);
-  const html: (string | undefined)[] = new Array(rowCount);
+  const rowTokens: (Token[] | undefined)[] = new Array(rowCount);
   for (const segment of segments) {
     const tokens = tokenize(highlighter, segment.lines, lang);
-    segment.map.forEach((rowIndex, i) => { if (rowIndex != null) html[rowIndex] = tokens[i]; });
+    segment.map.forEach((rowIndex, i) => { if (rowIndex != null) rowTokens[rowIndex] = tokens[i]; });
   }
-  return html;
+  return rowTokens;
 }
 
 async function getHighlighter(lang: string): Promise<HighlighterCore> {
@@ -62,8 +61,8 @@ async function getHighlighter(lang: string): Promise<HighlighterCore> {
   return highlighter;
 }
 
-function tokenize(highlighter: HighlighterCore, lines: string[], lang: string): string[] {
+function tokenize(highlighter: HighlighterCore, lines: string[], lang: string): Token[][] {
   return highlighter.codeToTokensBase(lines.join('\n'), { lang, theme: THEME }).map((lineTokens) =>
-    lineTokens.map((t) => `<span style="color:${t.color}">${escapeHtml(t.content)}</span>`).join(''),
+    lineTokens.map((t) => ({ text: t.content, color: t.color })),
   );
 }

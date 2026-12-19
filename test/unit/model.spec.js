@@ -1,0 +1,151 @@
+import { test, expect } from '@playwright/test';
+import { execFile } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { readWalk } from '../../src/walk/model';
+import { isQuiet, problemMessage } from '../../src/walk/problems';
+
+const ONE = `@@ file src/a/one.ts
+@@ status modified
+@@ -1,4 +1,5 @@ >> load
+ const a = 1;
+-const b = 2;
++const b = ⟦next()⟧;
++const c = 3;
+   run();
+   run();
+`;
+const TWO = `@@ file src/b/two.ts
+@@ 10 @@
+  run();
+  stop();
+@@ 40 @@ >> end
+  run();
+}
+`;
+const read = (text) => readWalk(`\n${text}\n`);
+const kinds = (text) => read(text).problems.map(({ kind }) => kind);
+/** Шаг с одним местом и шаг с фразой x и её куском на двух файлах. */
+const at = (quote, file = 'one.ts') => `${ONE}${TWO}@@ step Шаг\nтекст\n@@ at ${file}\n${quote}`;
+const ref = (quote, file = 'two.ts', text = '⟦фраза⟧(x)') => `${ONE}${TWO}@@ step Шаг\n${text}\n@@ at one.ts\n const a = 1;\n@@ at two.ts\n  stop();\n@@ ref x ${file}\n${quote}`;
+
+test('часть целиком: места, куски, итог и файлы без шагов', () => {
+  const { part, problems } = read(`@@ part 1 из 2. Имя\n${ONE}${TWO}@@ file c.css\n@@ status added\n@@ note Стили\n`
+    + '@@ step Слайд\nтекст\n@@ step Шаг\n@@ about Описание\n⟦Замена⟧(b) и ⟦вызов⟧(stop)\n@@ at one.ts\n-const b = 2;\n...\n+const c = 3;\n@@ at two.ts\n  stop();\n'
+    + '@@ at one.ts\n const a = 1;\n@@ ref b one.ts\n-const ⟦b⟧ = 2;\n@@ ref b one.ts\n+const b = next();\n@@ ref stop\nstop()\n@@ summary\nИтог');
+  expect(problems).toEqual([]);
+  expect(part).toMatchObject({ title: '1 из 2. Имя', summary: 'Итог', hasSummary: true, showStatuses: true });
+  expect(part.rest.map(({ path }) => path)).toEqual(['c.css']);
+  expect(part.steps.map(({ slide }) => slide)).toEqual([true, false]);
+  const [, step] = part.steps;
+  expect(step.files.map(({ path, places }) => [path, places.map(({ lines }) => lines)])).toEqual([['src/a/one.ts', [[1, 2, 3], [0]]], ['src/b/two.ts', [[1]]]]);
+  expect([...step.pieces].map(([name, pieces]) => [name, pieces.map(({ file, lines, part }) => [file.path, lines, part])])).toEqual([
+    ['b', [['src/a/one.ts', [1], { from: 6, to: 7 }], ['src/a/one.ts', [2], undefined]]],
+    ['stop', [['src/b/two.ts', [1], { from: 2, to: 8 }]]],
+  ]);
+});
+
+test('итога нет, если нет ни текста, ни файлов без шагов', () => {
+  expect(read(`${ONE}@@ step Ш\nт\n@@ at one.ts\n const a = 1;`).part.hasSummary).toBe(false);
+  expect(read(ONE).part.hasSummary).toBe(false);
+});
+
+// Каждый случай — данные и все проблемы, которые в них должны найтись.
+const CASES = {
+  'файла нет': [at('x', 'three.ts'), ['file-missing']],
+  'путь подходит нескольким файлам': [`${ONE}@@ file lib/a/one.ts\n@@ 1 @@\nx\n@@ step Ш\nт\n@@ at a/one.ts\nx`, ['file-ambiguous']],
+  'полное совпадение пути важнее': [`${ONE}@@ file one.ts\n@@ 1 @@\nx\n@@ step Ш\nт\n@@ at one.ts\nx`, []],
+  'место в файле без кода': ['@@ file a.css\n@@ status added\n@@ note Стили\n@@ step Ш\nт\n@@ at a.css\n.x {', ['no-code']],
+  'заголовок есть, а строк под ним нет': ['@@ file a.ts\n@@ 1 @@\n\n@@ step Ш\nт\n@@ at a.ts\nx', ['no-code']],
+  'начало не найдено': [at('+const b = next(1);'), ['place-not-found']],
+  'начало встречается несколько раз': [at('   run();'), ['place-ambiguous']],
+  'конца после начала нет': [at('-const b = 2;\n...\n-const z = 2;'), ['place-no-end']],
+  'место через пропуск': [at('  stop();\n...\n}', 'two.ts'), []],
+  'место без цитаты': [at(''), ['place-empty']],
+  'дифф и код в одном файле': [`${ONE}@@ 100 @@\nconst z = 1;`, ['mixed-kinds']],
+  'статус не назван и не выводится': ['@@ file a.ts\n@@ 1 @@\nx', []],
+  'статус противоречит коду': ['@@ file a.ts\n@@ status added\n@@ -1,1 +1,1 @@\n-a\n+b', ['status-conflict']],
+  'переименован без прежнего пути': ['@@ file a.ts\n@@ status renamed\n@@ 1 @@\nx', ['status-conflict']],
+  'выдуманный статус': ['@@ file a.ts\n@@ status new\n@@ -0,0 +1,1 @@\n+a', ['bad-status']],
+  'потеряна строка': ['@@ file a.ts\n@@ -1,3 +1,3 @@\n a\n-b\n+c', ['hunk-length']],
+  'пропуск изменений без заметки': ['@@ file a.ts\n@@ -1,1 +1,1 @@\n-b\n+c\n@@ -10,1 +15,1 @@\n-x\n+y', ['changes-skipped']],
+  'пропуск изменений с заметкой': ['@@ file a.ts\n@@ note Не всё\n@@ -1,1 +1,1 @@\n-b\n+c\n@@ -10,1 +15,1 @@\n-x\n+y', []],
+  'части удалённого файла без длин': ['@@ file a.ts\n@@ status deleted\n@@ note Не всё\n@@ -24 +0,0 @@\n-b\n-c\n@@ -90 +0,0 @@\n-x', []],
+  'файл назван дважды': [`${ONE}${ONE.replace('-1,4 +1,5', '-20,4 +21,5')}`, ['file-twice']],
+  'нет заголовка кода': ['@@ file a.ts\nconst x = 1;', ['no-header']],
+  'диапазон вместо номера': ['@@ file a.ts\n@@ 5-9 @@\nx', ['bad-header']],
+  'фон мимо показанных строк': [`@@ file a.ts\n@@ mark 2,99\n@@ 1 @@\nx\ny`, ['bad-mark']],
+  'шаги не прочитаны': [`${ONE}@@ chapter Первый\nтекст\n@@ at one.ts\n const a = 1;`, ['unknown-word', 'misplaced-word', 'steps-unreadable']],
+  'итог без шагов': [`${ONE}@@ summary\nитог`, ['summary-without-steps']],
+  'нет ни шагов, ни файлов': ['@@ part Имя', ['empty-part']],
+  'у шага и части нет названия': [`${ONE}@@ step\nтекст`, []],
+  'текст шага стоит после места': [at('+const c = 3;\n\nЗдесь появляется третья константа.'), ['place-not-found']],
+
+  'кусок не найден': [ref('sto'), ['ref-not-found']],
+  'кусок повторяется': [ref('run()'), ['ref-ambiguous']],
+  'кусок без файла, нашёлся в одном': [ref('stop', ''), []],
+  'кусок без файла, есть в двух': [ref('run', ''), ['ref-ambiguous']],
+  'кусок без цитаты': [ref(''), ['ref-empty']],
+  'файла для куска нет': [ref('x', 'c.ts'), ['ref-file-missing']],
+  'файл для куска не на этом шаге': [`${ONE}${TWO}@@ step Ш\n⟦ф⟧(x)\n@@ at one.ts\n const a = 1;\n@@ ref x two.ts\nstop`, ['ref-file-not-on-step']],
+  'у куска нет имени': [`${ONE}@@ step Ш\nт\n@@ at one.ts\n const a = 1;\n@@ ref\nnext`, ['ref-name']],
+  'фраза без куска': [`${ONE}@@ step Ш\n⟦ф⟧(y)\n@@ at one.ts\n const a = 1;`, ['phrase-without-ref']],
+  'кусок без фразы': [ref('stop', 'two.ts', 'нет'), ['ref-without-phrase']],
+  'фраза без имени': [ref('stop', 'two.ts', '⟦а⟧ и ⟦б⟧(x)'), ['phrase-without-name']],
+  'фраза внутри обратных кавычек': [ref('stop', 'two.ts', '`⟦а⟧(x)`'), ['ref-without-phrase']],
+  'одинаковые фразы': [ref('stop', 'two.ts', '⟦тут⟧(x) и ⟦тут⟧(x)'), []],
+  'фразы там, где кода нет': [`@@ file a.ts\n@@ note ⟦ф⟧(x)\n@@ step Ш\n⟦ф⟧(x)\n@@ ref x\nа\n@@ summary ⟦ф⟧(x)`, ['phrase-outside-step', 'phrase-outside-step', 'phrase-outside-step', 'ref-on-slide']],
+};
+
+for (const [name, [text, expected]] of Object.entries(CASES)) {
+  test(name, () => expect(kinds(text).sort()).toEqual([...expected].sort()));
+}
+
+test('шаг с ошибкой слайдом не становится', () => {
+  const slide = (text) => read(`${ONE}@@ step Ш\nтекст\n${text}`).part.steps[0].slide;
+  expect(slide('')).toBe(true);
+  expect(slide('@@ at three.ts\nx')).toBe(false);
+  expect(slide('@@ at one.ts')).toBe(false);
+  expect(slide('@@ place one.ts\n const a = 1;')).toBe(false);
+});
+
+test('ошибка места лежит у своего файла и не мешает остальным местам', () => {
+  const [step] = read(`${at('+const b = ⟦next()⟧;\n...\n-нет')}\n@@ at one.ts\n+ нет\n...\n+const c = 3;\n@@ at two.ts\n  stop();`).part.steps;
+  expect(step.files.map(({ places }) => places.map(({ lines }) => lines))).toEqual([[[2]], [[1]]]);
+  expect(step.files[0].problems).toEqual([
+    { kind: 'place-no-end', line: 19, path: 'src/a/one.ts', start: '+const b = ⟦next()⟧;', text: '-нет' },
+    { kind: 'place-not-found', line: 23, path: 'src/a/one.ts', text: '+ нет' },
+  ]);
+});
+
+test('файл с ошибкой места считается названным на шаге', () => {
+  expect(read(at('+нет')).part.rest.map(({ path }) => path)).toEqual(['src/b/two.ts']);
+});
+
+test('у каждой проблемы есть текст, а молчит виджет только о фразах и их кусках', () => {
+  const all = Object.values(CASES).flatMap(([text]) => read(text).problems);
+  for (const problem of all) {
+    expect(problemMessage(problem).text).not.toBe('');
+    expect(isQuiet(problem)).toBe(/^(ref|phrase)-/.test(problem.kind));
+  }
+  expect(problemMessage(read(at('+const b = next(1);')).problems[0]))
+    .toEqual({ text: 'Место не найдено. Его начало, как указал агент:', code: '+const b = next(1);' });
+});
+
+test('проверка из командной строки: номера строк файла, тихие проблемы и код возврата', async ({}, testInfo) => {
+  const check = async (name, html) => {
+    const file = testInfo.outputPath(name);
+    await writeFile(file, html);
+    return new Promise((resolve) => {
+      execFile('node', ['scripts/check-walk.js', file, '-v'], (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }));
+    });
+  };
+  const good = await check('good.html', `<h2>Часть</h2>\n<script type="text/x-walk">\n${at('+const c = 3;')}\n</script>`);
+  expect(good).toMatchObject({ code: 0, stderr: '' });
+  expect(good.stdout).toContain('место one.ts, строк 1: +const c = 3;');
+
+  const bad = await check('bad.html', `<h2>Часть</h2>\n<script type="text/x-walk">\n${ref('run()')}\n</script>`);
+  expect(bad.code).toBe(1);
+  expect(bad.stdout).toMatch(/строка 25, ref-ambiguous \(виджет промолчит\)/);
+
+  expect((await check('none.html', '<p>нет</p>')).code).toBe(2);
+});

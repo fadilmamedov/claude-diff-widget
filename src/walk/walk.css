@@ -6,7 +6,9 @@
   --dw-ink: var(--text-primary,#1f1e1d);
   --dw-secondary: var(--text-secondary,#5f5e5a);
   --dw-muted: var(--text-muted,#888780);
-  --dw-neutral: var(--bg-neutral,#f4f3ef);
+  /* Хост может дать полупрозрачный цвет, а под прилипшими шапками и номерами проезжает код. Поэтому цвет заранее наложен на белый. */
+  --dw-host-neutral: var(--bg-neutral,#f4f3ef);
+  --dw-neutral: rgb(from var(--dw-host-neutral) calc(r*alpha + 255*(1 - alpha)) calc(g*alpha + 255*(1 - alpha)) calc(b*alpha + 255*(1 - alpha))/1);
   --dw-hover: rgba(0,0,0,.05);
   --dw-active: rgba(0,0,0,.09);
   --dw-line: .5px solid rgba(0,0,0,.18);
@@ -394,6 +396,7 @@
   width: var(--dw-width);
   height: 31px;
   padding-right: 12px;
+  background: color-mix(in srgb,var(--dw-neutral) 97.5%,#000);
   border-radius: 0;
 }
 .dw-many .dv-h {

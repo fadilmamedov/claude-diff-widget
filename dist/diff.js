@@ -506,7 +506,9 @@ ${e.text}`}:{text:"\u041E\u0442\u043C\u0435\u0447\u0435\u043D\u0430 \u0442\u043E
   --dw-ink: var(--text-primary,#1f1e1d);
   --dw-secondary: var(--text-secondary,#5f5e5a);
   --dw-muted: var(--text-muted,#888780);
-  --dw-neutral: var(--bg-neutral,#f4f3ef);
+  /* \u0425\u043E\u0441\u0442 \u043C\u043E\u0436\u0435\u0442 \u0434\u0430\u0442\u044C \u043F\u043E\u043B\u0443\u043F\u0440\u043E\u0437\u0440\u0430\u0447\u043D\u044B\u0439 \u0446\u0432\u0435\u0442, \u0430 \u043F\u043E\u0434 \u043F\u0440\u0438\u043B\u0438\u043F\u0448\u0438\u043C\u0438 \u0448\u0430\u043F\u043A\u0430\u043C\u0438 \u0438 \u043D\u043E\u043C\u0435\u0440\u0430\u043C\u0438 \u043F\u0440\u043E\u0435\u0437\u0436\u0430\u0435\u0442 \u043A\u043E\u0434. \u041F\u043E\u044D\u0442\u043E\u043C\u0443 \u0446\u0432\u0435\u0442 \u0437\u0430\u0440\u0430\u043D\u0435\u0435 \u043D\u0430\u043B\u043E\u0436\u0435\u043D \u043D\u0430 \u0431\u0435\u043B\u044B\u0439. */
+  --dw-host-neutral: var(--bg-neutral,#f4f3ef);
+  --dw-neutral: rgb(from var(--dw-host-neutral) calc(r*alpha + 255*(1 - alpha)) calc(g*alpha + 255*(1 - alpha)) calc(b*alpha + 255*(1 - alpha))/1);
   --dw-hover: rgba(0,0,0,.05);
   --dw-active: rgba(0,0,0,.09);
   --dw-line: .5px solid rgba(0,0,0,.18);
@@ -894,6 +896,7 @@ ${e.text}`}:{text:"\u041E\u0442\u043C\u0435\u0447\u0435\u043D\u0430 \u0442\u043E
   width: var(--dw-width);
   height: 31px;
   padding-right: 12px;
+  background: color-mix(in srgb,var(--dw-neutral) 97.5%,#000);
   border-radius: 0;
 }
 .dw-many .dv-h {

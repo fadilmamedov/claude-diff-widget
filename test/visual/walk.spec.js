@@ -597,3 +597,27 @@ test('граница текста не закрывает полосу прок�
   await next(page);
   expect(await edge()).toEqual({ over: 0, height: 9 });
 });
+
+test('полупрозрачный серый хоста не просвечивает в шапках и не темнеет у номеров разделителя', async ({ page }) => {
+  await openWalk(page, 'walk-translucent', `<style>:root { --bg-neutral: rgba(11, 11, 11, .05) !important; }</style>${walk(`@@ file a.ts\n@@ 10 @@ >> total\n${lines(90, (i) => `const a${i} = ${i};`)}`)}`);
+  // Цвет на экране: шапка и обе части разделителя до прокрутки и после неё.
+  const pixel = async (selector, x, y) => {
+    const box = await page.locator(selector).first().boundingBox();
+    const shot = await page.screenshot({ clip: { x: box.x + x, y: box.y + y, width: 1, height: 1 }, scale: 'css' });
+    return shot.toString('base64');
+  };
+  const header = '.dw-file .dv-h';
+  const gap = '.dw-file .dv-gap';
+  const right = (await page.locator(gap).first().boundingBox()).width - 40;
+  expect(await pixel(gap, 3, 12), 'у номеров и в строке один цвет').toBe(await pixel(gap, right, 12));
+  expect(await pixel(gap, 3, 1), 'полоса над номерами того же цвета').toBe(await pixel(gap, right, 12));
+  const colors = await page.evaluate(([a, b]) => [a, b].map((s) => getComputedStyle(document.querySelector(s)).backgroundColor), [header, gap]);
+  for (const color of colors) expect(color, 'цвет непрозрачный').not.toContain('/');
+  const strip = async () => {
+    const box = await page.locator(header).first().boundingBox();
+    return (await page.screenshot({ clip: { x: box.x + 100, y: box.y, width: 400, height: 30 } })).toString('base64');
+  };
+  const before = await strip();
+  await setScroll(page, 705);
+  expect(await strip(), 'код под шапкой не виден').toBe(before);
+});

@@ -186,10 +186,27 @@ test.describe('длина куска', () => {
   test('пустая строка не восполняет потерянную изменённую', () => {
     expect(length('@@ -1,1 +1,2 @@\n-b\n+c\n')).toHaveLength(1);
   });
-  test('без длин не проверяется, а одна опущенная равна 1', () => {
+  test('опущенная длина не проверяется, а указанная проверяется и одна', () => {
     expect(length('@@ -1 +1 @@\n-b\n+c\n+d')).toEqual([]);
     expect(length('@@ -1 +1,2 @@\n-b\n+c\n+d')).toEqual([]);
-    expect(length('@@ -1 +1,2 @@\n-b\n-b\n+c\n+d')).toHaveLength(1);
+    expect(length('@@ -1 +1,2 @@\n-b\n-b\n+c\n+d')).toEqual([]);
+    expect(length('@@ -1 +1,3 @@\n-b\n+c\n+d')).toHaveLength(1);
+  });
+
+  test('часть удалённого или нового файла: длина одной стороны нулевая, другая не указана', () => {
+    const gone = read('a.ts', '@@ -5 +0,0 @@\n-b\n-c\n\n@@ -20 +0,0 @@\n-d\n', { note: 'Показаны две части.' });
+    expect(gone.problems).toEqual([]);
+    expect(gone.status).toBe('deleted');
+    const fresh = read('a.ts', '@@ -0,0 +36 @@\n+b\n+c\n', { note: 'Показан конец.' });
+    expect(fresh.problems).toEqual([]);
+    expect(fresh.status).toBe('added');
+    expect(kinds(read('a.ts', '@@ -0,0 +1 @@\n+b\nc\n'))).toContain('hunk-length');
+  });
+
+  test('если длин нет, о потерянном знаке говорит сама строка', () => {
+    const file = read('a.ts', '@@ -8 +8 @@\n a\nмусор\n-b\n+c\n');
+    expect(file.problems).toEqual([{ kind: 'no-sign', line: 4, chunk: 0, text: 'мусор' }]);
+    expect(kinds(read('a.ts', '@@ -1,2 +1,2 @@\na\n-b\n+c\n'))).toEqual([]);
   });
 });
 

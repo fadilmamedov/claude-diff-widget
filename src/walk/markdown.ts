@@ -1,6 +1,7 @@
 import { Marked } from 'marked';
 import type { Tokens } from 'marked';
 import { escapeHtml } from '../html';
+import { showBrackets } from './escape';
 import type { Phrase } from './types';
 
 /** Имя фразы: буквы, цифры, `_` и `-`. */
@@ -90,9 +91,9 @@ export function renderMarkdown(text: string, active?: Set<string>): string {
     const html = (marked.parse(text, { async: false }) as string)
       .replace(/<table>/g, '<div class="dw-table"><table>')
       .replace(/<\/table>/g, '</table></div>');
-    return html;
+    return showBrackets(html);
   } catch {
-    return plain(text);
+    return showBrackets(plain(text));
   } finally {
     current = undefined;
   }
@@ -116,7 +117,7 @@ export function phrasesIn(text: string): Phrase[] {
   const phrases: Phrase[] = [];
   try {
     marked.walkTokens(marked.lexer(text), (token) => {
-      if (token.type === 'phrase') phrases.push({ name: (token as PhraseToken).name, text: (token as PhraseToken).source });
+      if (token.type === 'phrase') phrases.push({ name: (token as PhraseToken).name, text: showBrackets((token as PhraseToken).source) });
     });
   } catch {
     return [];

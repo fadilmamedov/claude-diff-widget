@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { phrasesIn, renderInline, renderMarkdown } from '../../src/walk/markdown';
+import { readSections } from '../../src/walk/sections';
 
 const names = (...list) => new Set(list);
 
@@ -171,4 +172,10 @@ test('renderInline: работают только обратные кавычк�
   expect(renderInline('``a`b`` и ` x ` и `` `')).toBe('<code>a`b</code> и <code>x</code> и `` `');
   expect(renderInline('одинокая ` кавычка & "q"')).toBe('одинокая ` кавычка &amp; &quot;q&quot;');
   expect(renderInline('')).toBe('');
+});
+
+test('скобки из самого текста, спрятанные при чтении блока, видны и фразой не становятся', () => {
+  const text = readSections('@@ step Ш\nСкобки \\⟦x\\⟧(a) и ⟦фраза `\\⟦`⟧(a)').steps[0].text;
+  expect(renderMarkdown(text, names('a'))).toBe('<p>Скобки ⟦x⟧(a) и <span class="dw-ref" data-ref="a">фраза <code>⟦</code></span></p>\n');
+  expect(phrasesIn(text)).toEqual([{ name: 'a', text: 'фраза `⟦`' }]);
 });

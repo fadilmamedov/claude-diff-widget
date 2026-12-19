@@ -100,6 +100,7 @@ export type Problem = { line: number } & (
   // файл; chunk показывает, перед каким куском стоит сообщение, без него оно под шапкой
   | { kind: 'file-twice' | 'mixed-kinds' }
   | { kind: 'no-header' | 'bad-header'; text: string; chunk: number }
+  | { kind: 'no-sign'; text: string; chunk: number }
   | { kind: 'bad-status'; text: string }
   | { kind: 'status-conflict'; status: Status }
   | { kind: 'bad-mark'; word: 'mark' | 'mark-blue'; text: string }
@@ -126,7 +127,7 @@ export interface RawLine {
 /** Заголовок куска кода до проверки: заголовок диффа или заголовок фрагмента. */
 export type RawHeader =
   | { kind: 'diff'; oldStart: number; newStart: number; oldLength?: number; newLength?: number; label: string; line: number }
-  | { kind: 'code'; start: number; label: string; line: number; bad?: string };
+  | { kind: 'code'; start: number; label: string; line: number; /** Вся строка заголовка, если прочитать его не удалось. */ bad?: string };
 
 /** Раздел файла до проверки содержимого. */
 export interface RawFile {

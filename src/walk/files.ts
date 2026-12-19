@@ -1,6 +1,7 @@
 import { extractMarks } from '../marks';
 import { dropEmptyEnd, readDiffLine } from '../parse';
-import type { Chunk, FileLine, Problem, RawFile, RawHeader, Status, WalkFile } from './types';
+import { showBrackets } from './escape';
+import type { Chunk, FileLine, Problem, RawFile, RawHeader, RawLine, Status, WalkFile } from './types';
 
 const STATUSES: readonly string[] = ['added', 'deleted', 'renamed', 'modified', 'unchanged'] satisfies Status[];
 
@@ -20,6 +21,8 @@ interface Draft {
   lines: { type: FileLine['type']; text: string }[];
   /** Сколько строк без единого символа стоит в конце. В диффе неизвестно, контекст это или перенос перед следующим разделом. */
   blank: number;
+  /** Первая строка диффа без знака: обычно это контекст, потерявший пробел. */
+  unsigned: RawLine | null;
 }
 
 /**
@@ -99,7 +102,7 @@ function readChunks(mentions: RawFile[], problems: Problem[]): ReadChunk[] {
   const open = (header: RawHeader): Draft => {
     // Испорченный заголовок с минусом после `@@` был заголовком диффа, поэтому знаки строк под ним читаются.
     const isDiff = header.kind === 'diff' || /^@@\s*-/.test(header.bad ?? '');
-    const draft: Draft = { header, isDiff, lines: [], blank: 0 };
+    const draft: Draft = { header, isDiff, lines: [], blank: 0, unsigned: null };
     drafts.push(draft);
     return draft;
   };
@@ -118,11 +121,12 @@ function readChunks(mentions: RawFile[], problems: Problem[]): ReadChunk[] {
       if (!draft) {
         if (!text.trim() || GIT_LINE.test(text)) continue;
         draft = open({ kind: 'code', start: 1, label: '', line });
-        problems.push({ kind: 'no-header', line, text, chunk: drafts.length - 1 });
+        problems.push({ kind: 'no-header', line, text: showBrackets(text), chunk: drafts.length - 1 });
       }
       // Так git сообщает, что в конце файла нет переноса строки.
       if (draft.isDiff && text.startsWith('\\ ')) continue;
       draft.blank = text ? 0 : draft.blank + 1;
+      if (draft.isDiff && text && !/^[+\- ]/.test(text)) draft.unsigned ??= item;
       draft.lines.push(draft.isDiff ? readDiffLine(text) : { type: ' ', text });
     }
   }
@@ -137,6 +141,8 @@ function readChunks(mentions: RawFile[], problems: Problem[]): ReadChunk[] {
 function finishChunk({ header, isDiff, lines }: Draft): Chunk {
   dropEmptyEnd(lines);
   const marked = lines.length ? extractMarks(lines.map((line) => line.text)) : [];
+  // Теперь скобки, которые стоят в самом коде, с отметкой уже не спутать.
+  for (const line of marked) line.text = showBrackets(line.text);
   if (!isDiff && header.kind === 'code') return { kind: 'code', start: header.start, label: header.label, lines: marked };
   const { oldStart, newStart } = header.kind === 'diff' ? header : { oldStart: header.start, newStart: header.start };
   return { kind: 'diff', oldStart, newStart, label: header.label, lines: marked.map((line, i) => ({ type: lines[i].type, ...line })) };
@@ -148,10 +154,9 @@ function chunkLines(chunk: Chunk, index: number): FileLine[] {
   return chunk.lines.map((line) => ({ ...line, chunk: index, raw: (line.type + line.text).trimEnd() }));
 }
 
-/** Длины старой и новой версии из заголовка диффа. Если указана только одна, вторая равна 1: так её сокращает git. */
-function declaredLengths(header: RawHeader): [old: number, new: number] | null {
-  if (header.kind !== 'diff' || (header.oldLength === undefined && header.newLength === undefined)) return null;
-  return [header.oldLength ?? 1, header.newLength ?? 1];
+/** Длины старой и новой версии из заголовка диффа. Длина, которой в заголовке нет, неизвестна, и сверить её не с чем. */
+function declaredLengths(header: RawHeader): [old: number | undefined, new: number | undefined] {
+  return header.kind === 'diff' ? [header.oldLength, header.newLength] : [undefined, undefined];
 }
 
 /** Сколько строк куска есть в старой и в новой версии. */
@@ -161,15 +166,19 @@ function countLines(lines: { type: FileLine['type'] }[]): [old: number, new: num
 
 /**
  * Сверяет длину куска с заголовком до отрезания пустых строк. Строки без единого символа
- * в конце засчитываются, только если их не хватает до длины из заголовка.
+ * в конце засчитываются, только если их не хватает до длины из заголовка. Если длин нет,
+ * испорченный дифф выдают лишь строки без знака.
  */
-function checkLength({ header, lines, blank }: Draft, chunk: number, problems: Problem[]): void {
-  const declared = declaredLengths(header);
-  if (!declared) return;
+function checkLength({ header, lines, blank, unsigned }: Draft, chunk: number, problems: Problem[]): void {
   const actual = countLines(lines.slice(0, lines.length - blank));
-  const missing = declared[0] - actual[0];
-  if (missing === declared[1] - actual[1] && missing >= 0 && missing <= blank) return;
-  problems.push({ kind: 'hunk-length', line: header.line, chunk, declared, actual });
+  const declared = declaredLengths(header);
+  const missing = declared.flatMap((length, side) => (length === undefined ? [] : [length - actual[side]]));
+  if (!missing.length) {
+    if (unsigned) problems.push({ kind: 'no-sign', line: unsigned.line, chunk, text: showBrackets(unsigned.text) });
+    return;
+  }
+  if (missing.every((count) => count === missing[0] && count >= 0 && count <= blank)) return;
+  problems.push({ kind: 'hunk-length', line: header.line, chunk, declared: [declared[0] ?? actual[0], declared[1] ?? actual[1]], actual });
 }
 
 /**
@@ -181,7 +190,8 @@ function checkSkipped(read: ReadChunk[], problems: Problem[]): void {
   if (read.some(({ header }) => header.kind === 'code' && header.bad !== undefined)) return;
   const hunks = read.flatMap(({ chunk, header }, index) => {
     if (chunk.kind !== 'diff') return [];
-    const [oldLength, newLength] = declaredLengths(header) ?? countLines(chunk.lines);
+    const declared = declaredLengths(header);
+    const [oldLength, newLength] = countLines(chunk.lines).map((count, side) => declared[side] ?? count);
     // Если в этой версии у куска нет строк, git пишет в заголовке номер строки перед ним.
     const oldFirst = oldLength ? chunk.oldStart : chunk.oldStart + 1;
     const newFirst = newLength ? chunk.newStart : chunk.newStart + 1;

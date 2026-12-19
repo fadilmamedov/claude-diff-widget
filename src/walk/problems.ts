@@ -21,6 +21,8 @@ export function problemMessage(problem: Problem): Message {
   switch (problem.kind) {
     case 'stray':
       return { text: 'Часть строк стоит вне разделов и не показана. Первая из них:', code: problem.text };
+    case 'cut-block':
+      return { text: 'Часть показана не целиком: блок оборвался на строке с </script>, и всё после неё потеряно. Последнее, что прочитано:', code: problem.text };
     case 'steps-unreadable':
       return { text: 'Шаги не удалось прочитать, поэтому показано только остальное' };
     case 'summary-without-steps':

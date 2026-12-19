@@ -90,6 +90,7 @@ export interface Piece {
 export type Problem = { line: number } & (
   // часть
   | { kind: 'stray'; text: string; count: number }
+  | { kind: 'cut-block'; text: string }
   | { kind: 'steps-unreadable' | 'summary-without-steps' }
   | { kind: 'empty-part'; summary: boolean }
   // любой раздел

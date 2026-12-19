@@ -2,16 +2,24 @@ import { showBrackets } from './escape';
 import { findFile, readFiles, showsStatuses } from './files';
 import { phrasesIn } from './markdown';
 import { findPieces, findPlace } from './quotes';
-import { readSections } from './sections';
+import { isCut, readSections } from './sections';
 import { findTextStart } from './tails';
 import type { Piece, Problem, RawQuote, RawStep, Step, StepFile, Walk, WalkFile } from './types';
 
 /**
  * Читает блок `text/x-walk`. problems — все проблемы по порядку строк, вместе с теми, о которых
  * виджет молчит. Видимые лежат ещё и в самой части: у неё, у файла, у шага или у файла на шаге.
+ * after — HTML страницы от конца блока до следующего блока с шагами. По нему видно, что блок
+ * оборвался: сама прочитанная половина выглядит как целая часть.
  */
-export function readWalk(text: string): { part: Walk; problems: Problem[] } {
+export function readWalk(text: string, after = ''): { part: Walk; problems: Problem[] } {
   const raw = readSections(text);
+  if (isCut(after)) {
+    const lines = text.replace(/\r\n?/g, '\n').replace(/^\n/, '').trimEnd().split('\n');
+    // Последняя строка бывает обрывком в пару знаков, поэтому для узнавания берутся две.
+    const last = lines.filter((line) => line.trim()).slice(-2).join('\n');
+    raw.problems.unshift({ kind: 'cut-block', line: lines.length, text: last });
+  }
   const files = readFiles(raw.files);
   const quiet: Problem[] = [];
   const steps = raw.steps.map((step) => readStep(step, files, quiet));

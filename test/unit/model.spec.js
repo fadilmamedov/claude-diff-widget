@@ -107,6 +107,31 @@ for (const [name, [text, expected]] of Object.entries(CASES)) {
   test(name, () => expect(kinds(text).sort()).toEqual([...expected].sort()));
 }
 
+test.describe('блок оборвался на </script> из своего содержимого', () => {
+  const half = `${ONE}@@ step Ш\nтекст\n| В файле | В блоке |\n| `;
+  const cut = (after) => readWalk(`\n${half}`, after).problems;
+
+  test('об этом говорит то, что осталось после него', () => {
+    const problem = { kind: 'cut-block', line: 13, text: '| В файле | В блоке |\n|' };
+    expect(cut('\nдальше\n@@ at one.ts\n const a = 1;\n')).toEqual([problem]);
+    expect(cut('` | `&lt;\\/script&gt;` |\n\nПоследний абзац.\n')).toEqual([problem]);
+    expect(cut('\nПоследний абзац.\n</script>\n<script src="diff.js"></script>')).toEqual([problem]);
+  });
+
+  test('сообщение видно во всей части', () => {
+    const { part } = readWalk(`\n${half}`, '\n@@ summary\nИтог');
+    expect(part.problems.map(({ kind }) => kind)).toEqual(['cut-block']);
+    expect(isQuiet(part.problems[0])).toBe(false);
+  });
+
+  test('обычное продолжение страницы обрывом не считается', () => {
+    for (const after of [
+      '', '\n', '\n<script src="diff.js"></script>\n', '<script src="diff.js"></script></div></body>', '<p>Текст</p>', '\nТекст под виджетом, например про @@ step.',
+      '\n<script type="text/x-diff" data-file="a.ts">\n@@ -1 +1 @@ >> step\n-a\n+b\n</script>\n<script type="text/x-code">\n@@ 27 @@\n@@count = 0\n</script>',
+    ]) expect(cut(after), after).toEqual([]);
+  });
+});
+
 test('шаг с ошибкой слайдом не становится', () => {
   const slide = (text) => read(`${ONE}@@ step Ш\nтекст\n${text}`).part.steps[0].slide;
   expect(slide('')).toBe(true);
@@ -189,6 +214,10 @@ test('проверка из командной строки: номера стр
   const bad = await check('bad.html', `<h2>Часть</h2>\n<script type="text/x-walk">\n${ref('run()')}\n</script>`);
   expect(bad.code).toBe(1);
   expect(bad.stdout).toMatch(/строка 25, ref-ambiguous \(виджет промолчит\)/);
+
+  const torn = await check('torn.html', `<script type="text/x-walk">\n${ONE}@@ step Ш\n\`</script>\` в тексте\n@@ summary\nИтог\n</script>`);
+  expect(torn.code).toBe(1);
+  expect(torn.stdout).toMatch(/строка 12, cut-block: [^\n]+\n {6}\| @@ step Ш\n {6}\| `/);
 
   expect((await check('none.html', '<p>нет</p>')).code).toBe(2);
 });

@@ -31,15 +31,16 @@ const { readWalk, isQuiet, problemMessage } = await import(`data:text/javascript
 
 const html = await readFile(file, 'utf8');
 // Браузер заканчивает блок на первом </script, поэтому и здесь так же.
-const blocks = [...html.matchAll(/<script\b[^>]*\btype=["']?text\/x-walk[^>]*>([\s\S]*?)<\/script/gi)];
+const blocks = [...html.matchAll(/<script\b[^>]*\btype=["']?text\/x-walk[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)];
 if (!blocks.length) {
   console.error('Блоков text/x-walk в файле нет');
   process.exit(2);
 }
 
 let total = 0;
-for (const block of blocks) {
-  const { part, problems } = readWalk(block[1]);
+for (const [i, block] of blocks.entries()) {
+  const after = html.slice(block.index + block[0].length, blocks[i + 1]?.index);
+  const { part, problems } = readWalk(block[1], after);
   total += problems.length;
   const codeLines = part.files.reduce((sum, { lines }) => sum + lines.length, 0);
   console.log(`«${part.title}»: файлов ${part.files.length}, строк кода ${codeLines}, шагов ${part.steps.length}`);

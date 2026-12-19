@@ -175,6 +175,20 @@ export function readSections(source: string): RawWalk {
   return walk;
 }
 
+/**
+ * Оборвался ли блок на `</script>` из кода или текста. after — HTML страницы сразу за блоком.
+ * Остаток блока виден в нём по разделам, по второму закрывающему тегу без открывающего и по
+ * знаку вплотную к первому: так `</script>` стоит внутри кавычек. Обычный текст, другие блоки
+ * и подключение скрипта ничего такого не содержат.
+ */
+export function isCut(after: string): boolean {
+  if (/^[`'"|)\],;\\]/.test(after) || /^(?:(?!<script\b)[\s\S])*<\/script\b/i.test(after)) return true;
+  return after.split(/\r\n?|\n/).some((line) => {
+    const directive = readDirective(line);
+    return directive?.type === 'word' && directive.typo === undefined;
+  });
+}
+
 function codeSink(file: RawFile): Sink {
   return { kind: 'code', add: (line) => file.code.push(line) };
 }

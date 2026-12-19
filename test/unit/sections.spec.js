@@ -137,6 +137,12 @@ test.describe('блоки кода Markdown', () => {
     expect(file.problems).toEqual([]);
   });
 
+  test('пример обычного блока виджета в тексте шага', () => {
+    const [step] = read('@@ step Ш', '@@ text', '```html', '<script type="text/x-code" data-file="src/a.ts">', '@@ 1 @@', 'const a = 1;', '<\\/script>', '```', 'дальше').steps;
+    expect(step.text).toBe('```html\n<script type="text/x-code" data-file="src/a.ts">\n@@ 1 @@\nconst a = 1;\n</script>\n```\nдальше');
+    expect(step.problems).toEqual([]);
+  });
+
   test('незакрытый блок не съедает следующие шаги', () => {
     const walk = read('@@ step 1', '```ts', 'x', '@@ step 2', 'y', '```', 'z', '```');
     expect(walk.steps.map(({ title, text }) => [title, text])).toEqual([['1', '```ts\nx'], ['2', 'y\n```\nz\n```']]);

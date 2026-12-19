@@ -1,88 +1,9 @@
 // Поведение вида, который проводит по коду: то, что держится на расчётах прокрутки и памяти.
 import { test, expect, openCase } from './sandbox.js';
-
-const lines = (count, line) => Array.from({ length: count }, (_, i) => line(i + 1)).join('\n');
-const walk = (body) => `<script type="text/x-walk">\n${body}\n</script>`;
-
-const ORDERS = `@@ file src/orders.ts
-@@ status unchanged
-@@ 1 @@
-${lines(90, (i) => `const order${i} = ${i};`)}`;
-const PRICES = `@@ file src/prices.ts
-@@ status added
-@@ note Цены в копейках.
-@@ -0,0 +1,60 @@
-${lines(60, (i) => `+const price${i} = ${i};`)}`;
-const CART = `@@ file src/cart.ts
-@@ status modified
-@@ -1,3 +1,3 @@
- const items = [];
--const total = 0;
-+const total = sum(items);
- show(total);`;
-const STYLES = `@@ file src/cart.css
-@@ status modified
-@@ note Только отступы.`;
-
-const PART = walk(`@@ part 1 из 2. Заказ
-
-${ORDERS}
-
-${PRICES}
-
-${CART}
-
-${STYLES}
-
-@@ step С чего начинается заказ
-Это слайд про \`orders.ts\`.
-
-@@ step Один файл
-Пояснение.
-@@ at orders.ts
-const order40 = 40;
-...
-const order44 = 44;
-
-@@ step Три файла
-Пояснение.
-@@ at orders.ts
-const order70 = 70;
-@@ at prices.ts
-+const price30 = 30;
-@@ at cart.ts
-+const total = sum(items);
-
-@@ summary
-Всё проверено.`);
-
-const HEAD = 31;
-const LINE = 20.15;
-
-async function openWalk(page, name, html, width = 1300) {
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.setViewportSize({ width: width + 40, height: 900 });
-  await openCase(page, name, { width, html });
-  return errors;
-}
-
-const next = async (page, times = 1) => { for (let i = 0; i < times; i++) await page.click('[data-act=next]'); };
-const number = (page) => page.locator('.dw-number span');
-const fileRow = (page, name) => page.locator('.dw-file-row', { hasText: name });
-const openedFiles = (page) => page.locator('.dw-code .dv-name').allTextContents();
-const scrollTop = (page) => page.locator('.dw-code').evaluate((el) => el.scrollTop);
-const setScroll = (page, top) => page.locator('.dw-code').evaluate((el, value) => { el.scrollTop = value; }, top);
-/** Расстояние от верха области кода до элементов. */
-const tops = (page, selector) => page.locator('.dw-code').evaluate((el, query) =>
-  [...el.querySelectorAll(query)].map((item) => Math.round(item.getBoundingClientRect().top - el.getBoundingClientRect().top)), selector);
-
-async function wheel(page, delta) {
-  await page.locator('.dw-code').hover({ position: { x: 300, y: 200 } });
-  await page.mouse.wheel(0, delta);
-  await page.waitForTimeout(150);
-}
+import {
+  CART, HEAD, LINE, ORDERS, PART, PRICES, STYLES, drag, fileRow, lines, lit, next, number, openWalk, openedFiles, phrase, scrollTop, setScroll, size, tops,
+  walk, wheel,
+} from './walk-page.js';
 
 test('шаги: края, место с контекстом над ним и отметка', async ({ page }) => {
   const errors = await openWalk(page, 'walk-steps', PART);
@@ -234,12 +155,6 @@ const order5 = 5;
 @@ ref price prices.ts
 price50`);
 
-const phrase = (page, name) => page.locator(`.dw-ref[data-ref=${name}]`);
-const lit = (page) => page.evaluate(() => ({
-  parts: [...(CSS.highlights.get('dw-lit') ?? [])].map(String),
-  rows: [...document.querySelectorAll('.dw-lit .dv-c')].map((cell) => cell.textContent),
-}));
-
 test('фраза подсвечивает куски, метка считает невидимые, щелчок ведёт к ним по кругу', async ({ page }) => {
   await openWalk(page, 'walk-phrases', PHRASES);
   const far = page.locator('.dw-far');
@@ -285,18 +200,6 @@ test('щелчок по фразе разворачивает свёрнутый
   expect((await lit(page)).parts).toEqual(['price50']);
   await expect(page.locator('.dw-far')).toBeHidden();
 });
-
-async function drag(page, selector, dx, dy) {
-  const box = await page.locator(selector).boundingBox();
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + dx, y + dy, { steps: 5 });
-  await page.mouse.up();
-}
-
-const size = (page, selector, side) => page.locator(selector).evaluate((el, key) => el[key], side);
 
 test('границы тянутся до своих пределов, двойной щелчок возвращает высоту по тексту', async ({ page }) => {
   await openWalk(page, 'walk-sizes', PART);

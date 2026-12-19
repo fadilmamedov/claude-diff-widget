@@ -232,6 +232,38 @@ test('у каждой проблемы есть текст, а молчит ви
     .toEqual({ text: 'Место не найдено. Его начало, как указал агент:', code: '+const b = next(1);' });
 });
 
+test('сообщение называет именно то, чего не хватает', () => {
+  const said = {
+    'файла нет': /файла среди переданных нет/,
+    'путь подходит нескольким файлам': /подходит несколько файлов/,
+    'место в файле без кода': /Код этого файла не передан/,
+    'начало встречается несколько раз': /неоднозначно/,
+    'конца после начала нет': /только первая строка.*конец не найден/,
+    'дифф и код в одном файле': /как изменения, а часть как есть/,
+    'файл назван дважды': /передан дважды/,
+    'потеряна строка': /часть потеряна или есть лишние/,
+    'пропуск изменений без заметки': /пропущены изменённые строки/,
+    'итог без шагов': /итога передан, но без шагов/,
+    'нет ни шагов, ни файлов': /^Ни шагов, ни файлов не передано$/,
+  };
+  for (const [name, text] of Object.entries(said)) expect(read(CASES[name][0]).problems.map((problem) => problemMessage(problem).text), name).toEqual([expect.stringMatching(text)]);
+  expect(read(CASES['шаги не прочитаны'][0]).problems.map((problem) => problemMessage(problem).text)).toContainEqual(expect.stringMatching(/Шаги не удалось прочитать/));
+  expect(problemMessage(read('@@ summary Итог').problems[0]).text).toMatch(/не передано.*Текст итога передан/);
+});
+
+test('сообщение о статусе говорит, какие строки ему противоречат', () => {
+  const said = { added: /добавленным.*удалённые/, deleted: /удалённым.*добавленные/, unchanged: /неизменённым.*добавленные или удалённые/, renamed: /прежний путь не указан/ };
+  for (const [status, text] of Object.entries(said)) {
+    const { problems } = read(`@@ file a.ts\n@@ status ${status}\n@@ -1 +1 @@\n-a\n+b`);
+    expect(problems.map((problem) => problemMessage(problem).text), status).toEqual([expect.stringMatching(text)]);
+  }
+});
+
+test('файл, которого нет, остаётся на шаге под тем путём, который написал агент', () => {
+  const { part } = read(`${at('x', 'a/three.ts')}\n@@ at two.ts\n  stop();`);
+  expect(part.steps[0].files.map(({ path, file }) => [path, file?.path])).toEqual([['a/three.ts', undefined], ['src/b/two.ts', 'src/b/two.ts']]);
+});
+
 test('проверка из командной строки: номера строк файла, тихие проблемы и код возврата', async ({}, testInfo) => {
   const check = async (name, html) => {
     const file = testInfo.outputPath(name);

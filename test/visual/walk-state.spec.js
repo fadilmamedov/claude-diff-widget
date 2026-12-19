@@ -1,0 +1,208 @@
+// Переходы между экранами части и то, что каждый из них помнит.
+import { test, expect } from './sandbox.js';
+import {
+  CART, HEAD, LINE, ORDERS, PART, PRICES, STYLES, drag, fileRow, lines, next, number, openWalk, openedFiles, scrollTop, setScroll, size, tops, walk, wheel,
+} from './walk-page.js';
+
+const popover = (page) => page.locator('.dw-popover');
+const box = (page, selector) => page.locator(selector).boundingBox();
+/** Прокручивает код за владельца и тут же нажимает: событие прокрутки к этому времени ещё не пришло. */
+const wheelAndClick = (page, delta, selector) => page.evaluate(([by, button]) => {
+  const code = document.querySelector('.dw-code');
+  code.dispatchEvent(new WheelEvent('wheel'));
+  code.scrollTop += by;
+  document.querySelector(button).click();
+}, [delta, selector]);
+
+test('кнопки не сдвигаются ни при переходах, ни в режиме «Файлы», где стрелок не видно', async ({ page }) => {
+  await openWalk(page, 'walk-buttons', PART);
+  const arrow = page.locator('[data-act=next]');
+  const before = await arrow.boundingBox();
+  await next(page, 3);
+  await expect(number(page)).toHaveText('Итог');
+  expect(await arrow.boundingBox()).toEqual(before);
+  await page.click('[data-act=files]');
+  expect(await arrow.evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden');
+  const [x, y] = [before.x + 10, before.y + 10];
+  await page.mouse.dblclick(x, y);
+  await expect(number(page), 'двойное нажатие на место стрелки только возвращает').toHaveText('Итог');
+  expect(await arrow.boundingBox()).toEqual(before);
+});
+
+test('без итога «Дальше» на последнем шаге недоступно', async ({ page }) => {
+  await openWalk(page, 'walk-no-summary', walk(`${CART}\n@@ step Первый\nТекст.\n@@ at cart.ts\n show(total);\n@@ step Второй\nСлайд.`));
+  await next(page);
+  await expect(number(page)).toHaveText('Шаг 2 из 2');
+  await expect(page.locator('[data-act=next]')).toHaveClass(/dw-off/);
+  await page.click('[data-act=next]');
+  await expect(number(page)).toHaveText('Шаг 2 из 2');
+  await expect(page.locator('.dw-own'), 'список шагов есть только на первом слайде').toHaveCount(0);
+});
+
+test('список шагов закрывают выбор, повторное нажатие и нажатие мимо', async ({ page }) => {
+  await openWalk(page, 'walk-steps-list', PART);
+  await next(page);
+  await page.click('.dw-number');
+  await expect(popover(page).locator('.dw-item')).toHaveText(['1С чего начинается заказ', '2Один файл', '3Три файла', 'Итог']);
+  await expect(popover(page).locator('.dw-current')).toHaveText('2Один файл');
+  await page.click('.dw-number');
+  await expect(popover(page)).toBeHidden();
+  await page.click('.dw-number');
+  await page.click('.dw-text');
+  await expect(popover(page)).toBeHidden();
+  await page.click('.dw-number');
+  await popover(page).locator('.dw-item').last().click();
+  await expect(popover(page)).toBeHidden();
+  await expect(number(page)).toHaveText('Итог');
+});
+
+test('прокрутка прямо перед переходом не теряется и не достаётся другому шагу', async ({ page }) => {
+  await openWalk(page, 'walk-late-scroll', PART);
+  await next(page, 2);
+  const third = await scrollTop(page);
+  await page.click('[data-act=prev]');
+  const second = await scrollTop(page);
+  await wheelAndClick(page, 200, '[data-act=next]');
+  await page.waitForTimeout(100);
+  expect(await scrollTop(page)).toBeCloseTo(third, 0);
+  await page.click('[data-act=prev]');
+  expect(await scrollTop(page)).toBeCloseTo(second + 200, 0);
+});
+
+test('шаг помнит прокрутку текста и свёрнутые файлы, а вбок открывается с начала', async ({ page }) => {
+  const wide = `const wide = '${'щ'.repeat(200)}';`;
+  await openWalk(page, 'walk-step-memory', walk(`${CART}\n@@ file src/wide.ts\n@@ 1 @@\n${wide}\n${lines(60, (i) => `wide(${i});`)}
+@@ step Шаг\n${lines(20, (i) => `Абзац ${i}.\n`)}\n@@ at cart.ts\n show(total);\n@@ at wide.ts\nwide(1);\n@@ step Другой\nСлайд.`));
+  const text = () => size(page, '.dw-text', 'scrollTop');
+  await page.locator('.dw-code').evaluate((el) => { el.scrollLeft = 50; });
+  const edge = await box(page, '.dw-text');
+  await page.locator('.dw-fold').first().click();
+  expect(await box(page, '.dw-text'), 'граница текста при сворачивании не двигается').toEqual(edge);
+  await page.click('.dw-more');
+  const read = await text();
+  expect(read).toBeGreaterThan(0);
+
+  await next(page);
+  expect(await text()).toBe(0);
+  await page.click('[data-act=prev]');
+  expect(await text()).toBe(read);
+  await expect(page.locator('.dw-folded')).toHaveCount(1);
+  expect(await size(page, '.dw-code', 'scrollLeft')).toBe(0);
+  expect(await box(page, '.dw-text')).toEqual(edge);
+  await page.locator('.dv-path').first().click();
+  await expect(page.locator('.dw-folded'), 'нажатие на путь разворачивает').toHaveCount(0);
+});
+
+test('если владелец код не прокручивал, место шага при новом открытии вычисляется заново', async ({ page }) => {
+  await openWalk(page, 'walk-untouched', walk(`${ORDERS}\n@@ step Шаг\nТекст.\n@@ at orders.ts\nconst order88 = 88;\n@@ step Слайд\nТекст.`));
+  const isSeen = async () => (await tops(page, '.dw-in'))[0] + LINE <= await size(page, '.dw-code', 'clientHeight');
+  expect(await isSeen()).toBe(true);
+  await drag(page, '.dw-text-edge', 0, -250);
+  expect(await isSeen(), 'код стоит на месте, и граница закрыла строку').toBe(false);
+  await next(page);
+  await page.click('[data-act=prev]');
+  expect(await isSeen()).toBe(true);
+});
+
+test('файл шага открывается у места, а видимый остаётся, где был; у каждого файла своя прокрутка', async ({ page }) => {
+  await openWalk(page, 'walk-file-memory', PART);
+  await next(page);
+  await wheel(page, 40);
+  const before = (await tops(page, '.dv-r'))[43];
+  await fileRow(page, 'orders.ts').click();
+  expect((await tops(page, '.dv-r'))[43], 'строки шага уже видны').toBe(before);
+
+  await page.click('.dw-number');
+  await next(page);
+  const step = await scrollTop(page);
+  await fileRow(page, 'prices.ts').click();
+  expect(Math.abs((await tops(page, '.dv-r'))[29] - HEAD - 5 * LINE), 'у места нового шага').toBeLessThan(2);
+  await wheel(page, 120);
+  const own = await scrollTop(page);
+  await fileRow(page, 'cart.ts').click();
+  expect(await scrollTop(page)).toBe(0);
+  await fileRow(page, 'prices.ts').click();
+  expect(await scrollTop(page)).toBeCloseTo(own, 0);
+  await page.click('.dw-number');
+  expect(await scrollTop(page), 'шаг остался, каким был').toBeCloseTo(step, 0);
+});
+
+test('файл из итога открывается в режиме «Файлы», и возврат ведёт на итог', async ({ page }) => {
+  await openWalk(page, 'walk-from-summary', PART);
+  await next(page, 3);
+  await page.locator('.dw-own .dw-item').click();
+  expect(await openedFiles(page)).toEqual(['cart.css']);
+  await expect(page.locator('.dw-mode-files')).toHaveClass(/dw-on/);
+  await page.click('.dw-number');
+  await expect(number(page)).toHaveText('Итог');
+  await expect(page.locator('.dw-own .dw-item')).toHaveCount(1);
+});
+
+test('в режиме «Файлы» путь не нажимается, а нижняя панель есть, только если есть заметка', async ({ page }) => {
+  await openWalk(page, 'walk-files-mode', PART);
+  await next(page);
+  await expect(page.locator('.dv-path[role=button]')).toHaveCount(1);
+  await page.click('[data-act=files]');
+  await expect(page.locator('.dv-path[role=button], .dv-path[data-act]')).toHaveCount(0);
+  await expect(page.locator('.dw-text')).toBeHidden();
+  await fileRow(page, 'prices.ts').click();
+  await expect(page.locator('.dw-text')).toBeVisible();
+});
+
+test('части без файлов и с одним файлом обходятся без лишних кнопок', async ({ page }) => {
+  await openWalk(page, 'walk-few-files', [
+    walk('@@ step Первый\nСлайд.\n@@ step Второй\nСлайд.'),
+    walk(`${CART}\n@@ step Шаг\nТекст.\n@@ at cart.ts\n show(total);`),
+    walk('@@ file a.ts'),
+  ].join('\n'));
+  const [none, one, bare] = [0, 1, 2].map((i) => page.locator('.dw').nth(i));
+  await expect(none.locator('[data-act=files]')).toHaveCount(0);
+  await none.locator('[data-act=next]').click();
+  await expect(none.locator('.dw-number span')).toHaveText('Шаг 2 из 2');
+  await expect(one.locator('[data-act=files]')).toHaveCount(1);
+  await expect(one.locator('.dw-side, [data-act=side]')).toHaveCount(0);
+  await expect(one.locator('.dw-fold')).toBeHidden();
+  await expect(bare.locator('.dw-instead')).toHaveText('Код не передан');
+});
+
+test('в дереве отмеченный файл виден и в свёрнутой папке', async ({ page }) => {
+  const files = lines(30, (i) => `@@ file src/d${i % 3}/f${i}.ts\n@@ 1 @@\nx${i}();`);
+  await openWalk(page, 'walk-tree-folded', walk(`${files}\n@@ step Шаг\nТекст.\n@@ at f20.ts\nx20();`));
+  await page.click('[data-act=tree]');
+  for (const index of [0, 1, 2]) await page.locator('.dw-folder-row').nth(index).click();
+  await expect(page.locator('.dw-file-row')).toHaveText(['f20.ts']);
+  await page.click('[data-act=tree]');
+  await expect(page.locator('.dw-file-row'), 'в списке все файлы').toHaveCount(30);
+});
+
+test('меню и кнопка у пути копируют из своего файла', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openWalk(page, 'walk-copy', PART);
+  await next(page, 2);
+  await setScroll(page, 1e6);
+  const copied = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.locator('.dv-menu-btn').nth(2).click();
+  await popover(page).locator('[data-act=copy]').click();
+  await expect(page.locator('.dv-menu-btn').nth(2)).toHaveClass(/ti-check/);
+  expect(await copied()).toBe('const items = [];\nconst total = sum(items);\nshow(total);');
+  await page.locator('.dv-copy').nth(1).click();
+  await expect(page.locator('.dv-copy').nth(1)).toHaveClass(/ti-check/);
+  expect(await copied()).toBe('src/prices.ts');
+});
+
+test('на чужое нажатие часть не отзывается, а свой список держит открытым', async ({ page }) => {
+  await openWalk(page, 'walk-two-parts', [PART, walk(`${ORDERS}\n${PRICES}\n${STYLES}\n@@ step Шаг\nСлайд.\n@@ step Ещё\nСлайд.`)].join('\n'));
+  const [first, second] = [0, 1].map((i) => page.locator('.dw').nth(i));
+  await second.locator('.dw-number').click();
+  await first.locator('[data-act=next]').click();
+  await expect(first.locator('.dw-number span')).toHaveText('Шаг 2 из 3');
+  await expect(second.locator('.dw-number span')).toHaveText('Шаг 1 из 2');
+  await expect(second.locator('.dw-popover')).toBeVisible();
+});
+
+test('клавиши шаг не переключают', async ({ page }) => {
+  await openWalk(page, 'walk-no-keys', PART);
+  await next(page);
+  for (const key of ['Tab', 'ArrowRight', 'Enter', 'ArrowLeft']) await page.keyboard.press(key);
+  await expect(number(page)).toHaveText('Шаг 2 из 3');
+});

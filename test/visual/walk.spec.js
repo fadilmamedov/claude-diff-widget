@@ -210,6 +210,82 @@ test('части и обычные блоки на одной странице �
   expect(errors).toEqual([]);
 });
 
+const PHRASES = walk(`${ORDERS}
+
+${PRICES}
+
+@@ step Один файл
+Видно ⟦рядом⟧(near), а ⟦остальное⟧(far) далеко. Куска ⟦здесь⟧(lost) нет.
+@@ at orders.ts
+const order40 = 40;
+@@ ref near
+order41
+@@ ref far
+order1
+@@ ref far
+const order85 = 85;
+
+@@ step Два файла
+Цена стоит ⟦в другом файле⟧(price).
+@@ at orders.ts
+const order5 = 5;
+@@ at prices.ts
++const price30 = 30;
+@@ ref price prices.ts
+price50`);
+
+const phrase = (page, name) => page.locator(`.dw-ref[data-ref=${name}]`);
+const lit = (page) => page.evaluate(() => ({
+  parts: [...(CSS.highlights.get('dw-lit') ?? [])].map(String),
+  rows: [...document.querySelectorAll('.dw-lit .dv-c')].map((cell) => cell.textContent),
+}));
+
+test('фраза подсвечивает куски, метка считает невидимые, щелчок ведёт к ним по кругу', async ({ page }) => {
+  await openWalk(page, 'walk-phrases', PHRASES);
+  const far = page.locator('.dw-far');
+  await expect(phrase(page, 'lost')).toHaveCount(0);
+  await phrase(page, 'near').hover();
+  expect(await lit(page)).toEqual({ parts: ['order41'], rows: [] });
+  await expect(far).toBeHidden();
+
+  await phrase(page, 'far').hover();
+  expect(await lit(page)).toEqual({ parts: ['order1'], rows: ['const order85 = 85;'] });
+  await expect(far).toHaveText(/^↑ 1 выше\s+↓ 1 ниже$/);
+  await phrase(page, 'far').click();
+  const first = await scrollTop(page);
+  await expect(far).toHaveText('↓ 1 ниже');
+  await phrase(page, 'far').click();
+  await expect(far).toHaveText('↑ 1 выше');
+  await phrase(page, 'far').click();
+  expect(await scrollTop(page)).toBe(first);
+
+  await page.mouse.move(0, 0);
+  expect(await lit(page)).toEqual({ parts: [], rows: [] });
+  await expect(far).toBeHidden();
+  await next(page);
+  await page.click('[data-act=prev]');
+  expect(await scrollTop(page), 'переход запомнился').toBe(first);
+});
+
+test('щелчок по фразе разворачивает свёрнутый файл, а выделение текста щелчком не считается', async ({ page }) => {
+  await openWalk(page, 'walk-phrase-fold', PHRASES);
+  await next(page);
+  await page.locator('.dw-fold').nth(1).click();
+  const before = await scrollTop(page);
+  const box = await phrase(page, 'price').boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + 10, { steps: 4 });
+  await page.mouse.up();
+  expect(await scrollTop(page)).toBe(before);
+  await expect(page.locator('.dw-folded')).toHaveCount(1);
+
+  await phrase(page, 'price').click({ position: { x: 90, y: 10 } });
+  await expect(page.locator('.dw-folded')).toHaveCount(0);
+  expect((await lit(page)).parts).toEqual(['price50']);
+  await expect(page.locator('.dw-far')).toBeHidden();
+});
+
 test('оборванный блок узнаётся по странице после него, соседние блоки на это не влияют', async ({ page }) => {
   const whole = walk(`${CART}\n@@ step Шаг\nТекст.\n@@ at cart.ts\n+const total = sum(items);`);
   const cut = whole.replace('Текст.', 'Тег </script> в тексте.');

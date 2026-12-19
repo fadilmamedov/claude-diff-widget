@@ -10,6 +10,7 @@
   --dw-hover: rgba(0,0,0,.05);
   --dw-active: rgba(0,0,0,.09);
   --dw-line: .5px solid rgba(0,0,0,.18);
+  --dw-lit: rgba(214,74,206,.2);
   --dw-sans: var(--font-sans,system-ui,-apple-system,sans-serif);
   --dw-mono: var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);
   position: relative;
@@ -450,6 +451,28 @@
   color: #7a4808;
 }
 
+/* Подсветка из пояснения: части строк красит ::highlight, целые строки класс. Переменные в ::highlight не берутся */
+.dw ::highlight(dw-lit) {
+  background: rgba(214,74,206,.2);
+}
+.dw-lit .dv-c {
+  background: var(--dw-lit);
+}
+/* Метка о кусках, которых не видно */
+.dw-far {
+  position: absolute;
+  right: 20px;
+  z-index: 6;
+  padding: 1px 10px;
+  border-radius: 11px;
+  background: #96409f;
+  box-shadow: 0 1px 4px rgba(0,0,0,.2);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* Нижняя панель, слайды и итог */
 .dw-text {
   --dw-up: 0px;
@@ -628,11 +651,19 @@
 .dw-md td code {
   overflow-wrap: normal;
 }
-/* Фраза, для которой есть куски кода */
+/* Фраза, для которой есть куски кода. Под указателем она того же цвета, что и сами куски */
 .dw-ref {
   border-bottom: 2px solid #cb86d3;
+  cursor: pointer;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+}
+
+.dw-ref:hover {
+  background-color: var(--dw-lit);
+}
+.dw .dw-ref:hover code {
+  background: none;
 }
 
 /* Списки, которые составляет виджет: шаги на первом слайде, файлы в итоге и список шагов во всплывающем окне */

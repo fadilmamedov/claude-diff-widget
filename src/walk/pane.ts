@@ -41,9 +41,12 @@ export interface Pane {
   copyCode(): Promise<void>;
 }
 
-/** Панель файла, а если file — null, то путь, под которым шаг указал файл, которого нет. */
-export function createPane(file: WalkFile | null, path: string, showStatuses: boolean): Pane {
-  const code = file && hasCode(file) ? drawCode(file) : null;
+/**
+ * Панель файла, а если file — null, то путь, под которым шаг указал файл, которого нет.
+ * onPaint вызывается, когда пришла подсветка синтаксиса и содержимое строк заменено.
+ */
+export function createPane(file: WalkFile | null, path: string, showStatuses: boolean, onPaint: () => void): Pane {
+  const code = file && hasCode(file) ? drawCode(file, onPaint) : null;
   const el = element(`<div class="dw-file"><div class="dv-h"><i role="button" class="dw-button dw-fold ti ti-chevron-down"${attributes('fold')}></i>`
     + `${pathHtml(path || 'Без пути')}${buttonHtml('path', '', 'copy', 'Скопировать путь', 'dv-copy')}${file ? signsHtml(file, showStatuses) : ''}`
     + `${code ? buttonHtml('menu', '', 'dots', 'Действия', 'dv-menu-btn') : ''}</div><div class="dw-errors"></div></div>`);
@@ -119,7 +122,7 @@ export function createPane(file: WalkFile | null, path: string, showStatuses: bo
 }
 
 /** Код файла на странице и всё, что нужно, чтобы найти в нём строку модели. */
-function drawCode(file: WalkFile) {
+function drawCode(file: WalkFile, onPaint: () => void) {
   const { table, rowOf, chunkRows } = fileTable(file);
   const { el, rows, paint } = drawTable(table);
   const { cols, number } = tableColumns(table);
@@ -127,6 +130,7 @@ function drawCode(file: WalkFile) {
   if (lang) {
     highlight(lang, table.segments, table.rows.length)
       .then(paint)
+      .then(onPaint)
       .catch((error) => console.warn('diff-widget: highlighting skipped', error));
   }
   return {

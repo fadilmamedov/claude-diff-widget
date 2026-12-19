@@ -1,6 +1,7 @@
 import { injectStyles as injectCodeStyles } from '../table';
 import { createCode } from './code';
 import { attributes, clamp, element, iconHtml, messagesHtml } from './controls';
+import { createLit } from './lit';
 import { createPane, type Pane } from './pane';
 import { createPopover } from './popover';
 import { Session } from './session';
@@ -38,6 +39,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
   const side = hasSide ? createSide(walk, main) : null;
   const code = createCode(keepCode);
   const text = createText(() => { session.view().textTop = text.el.scrollTop; });
+  const lit = createLit(code, text.el, fold, keepJump);
   const popover = createPopover(root);
 
   root.append(top.el);
@@ -48,19 +50,19 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     return;
   }
   if (side) main.append(side.el, element('<div class="dw-side-edge"></div>'));
-  column.append(code.el, element('<div class="dw-text-edge"></div>'), text.el, text.more);
+  column.append(code.el, element('<div class="dw-text-edge"></div>'), text.el, text.more, lit.far);
   main.append(column);
   root.append(main, popover.el, element('<div class="dw-bottom-edge"></div>'));
   anchor.before(root);
 
-  const filePanes = new Map(walk.files.map((file) => [file, createPane(file, file.path, walk.showStatuses)]));
+  const filePanes = new Map(walk.files.map((file) => [file, createPane(file, file.path, walk.showStatuses, lit.refresh)]));
   /** Панели файлов, которых нет: их место на шаге занимает путь, как его написал агент. */
   const missingPanes = new Map<StepFile, Pane>();
 
   function paneOf(stepFile: StepFile): Pane {
     if (stepFile.file) return filePanes.get(stepFile.file)!;
     let pane = missingPanes.get(stepFile);
-    if (!pane) missingPanes.set(stepFile, pane = createPane(null, stepFile.path, walk.showStatuses));
+    if (!pane) missingPanes.set(stepFile, pane = createPane(null, stepFile.path, walk.showStatuses, lit.refresh));
     return pane;
   }
 
@@ -89,6 +91,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     root.classList.toggle('dw-only-code', kind === 'files' && !(file.note && file.lines.length));
     text.show(kind === 'files' ? noteHtml(file) : kind === 'step' ? stepHtml(step) : step ? slideHtml(step, walk.steps) : summaryHtml(walk), kind === 'slide');
 
+    lit.show(kind === 'step' ? step.pieces : new Map());
     top.update(session);
     side?.mark(panes.flatMap((pane) => pane.file ?? []));
     settle();
@@ -100,7 +103,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     if (!root.matches('.dw-only-text, .dw-only-code')) {
       const room = column.clientHeight - parseFloat(getComputedStyle(column).paddingBottom);
       const height = Math.min(text.fullHeight(), Math.max(room * TEXT_SHARE, room - EDGE - code.fullHeight()));
-      text.setHeight(clamp(height, MIN_TEXT, Math.max(MIN_TEXT, room - MIN_CODE)));
+      text.setHeight(clamp(height, MIN_TEXT, Math.max(MIN_TEXT, room - EDGE - MIN_CODE)));
     }
     text.fade();
   }
@@ -113,6 +116,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     const { code: spot } = session.view();
     if (spot) code.restore(spot);
     else code.toStart();
+    lit.refresh();
   }
 
   function keepCode(): void {

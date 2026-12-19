@@ -15,6 +15,8 @@ export interface Code {
   show(panes: Pane[], notes: string): void;
   /** Высота всего кода, если развернуть свёрнутые файлы. */
   fullHeight(): number;
+  /** Часть области по вертикали, которую в этом файле не закрывают шапки. */
+  window(pane: Pane): { from: number; to: number };
   /** Видна ли строка, то есть не за краем и не под шапками. */
   isSeen(pane: Pane, row: HTMLElement): boolean;
   /** Показывает начало шага: первое сообщение об ошибке, а если ошибок нет, первое место. */
@@ -72,9 +74,11 @@ export function createCode(onScroll: () => void): Code {
       sheet.classList.remove('dw-unfolded');
       return Math.ceil(height) + el.offsetHeight - el.clientHeight;
     },
+    window: (pane) => ({ from: above(pane), to: el.clientHeight - below(pane) }),
     isSeen(pane, row) {
+      const { from, to } = code.window(pane);
       const top = topOf(row);
-      return !pane.folded && top + row.offsetHeight > above(pane) + 4 && top < el.clientHeight - below(pane) - 4;
+      return !pane.folded && top + row.offsetHeight > from + 4 && top < to - 4;
     },
     toStart() {
       el.scrollLeft = 0;

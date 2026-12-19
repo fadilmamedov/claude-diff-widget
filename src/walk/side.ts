@@ -13,6 +13,8 @@ const INDENT = 10;
 const FOLDER_GAP = 7;
 const FOLDER_SIZE = 12;
 
+// Если увести границу левее, панель сворачивается.
+const HIDE_AT = 110;
 const MIN_WIDTH = 170;
 const MAX_WIDTH = 400;
 
@@ -24,6 +26,10 @@ export interface Side {
   /** Отмечает файлы и прокручивает список так, чтобы они были видны. */
   mark(files: WalkFile[]): void;
   toggle(): void;
+  /** Начинает менять ширину и возвращает функцию, которая получает сдвиг границы. У левого края панель сворачивается. */
+  resize(): (dx: number) => void;
+  /** Ширина, в которую имена помещаются целиком, а у дерева наибольшая. */
+  fitWidth(): void;
   toggleTree(): void;
   toggleFolder(key: string): void;
 }
@@ -36,6 +42,7 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
   const common = commonFolder(paths).join('/');
   const folderCounts = telling(paths);
   const measure = textMeasure(main);
+  const maxWidth = () => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, main.clientWidth * 0.45));
   const closed = new Set<string>();
   let marked = new Set<number>();
   let tree = false;
@@ -43,17 +50,21 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
   let width: number | null = null;
   let hidden: boolean | null = null;
 
+  const signsWidth = (file: WalkFile) => (showStatuses ? SIGN : 0) + (hasCode(file) ? 0 : SIGN);
+  /** Папка, которая отличает файл от тёзок. Пустая, если имя и так единственное. */
+  const folderOf = (index: number) =>
+    splitPath(paths[index]).folders.slice(folderCounts[index] ? -folderCounts[index] : Infinity).join('/');
+  const folderWidth = (folder: string) => (folder ? measure(folder, FOLDER_SIZE) + FOLDER_GAP : 0);
+
   function fileRow(index: number, depth: number): string {
     const file = files[index];
-    const signs = (showStatuses ? SIGN : 0) + (hasCode(file) ? 0 : SIGN);
-    const room = list.clientWidth - PADDING - depth * INDENT - signs;
+    const room = list.clientWidth - PADDING - depth * INDENT - signsWidth(file);
     const name = nameOf(file);
-    let folder = tree ? '' : splitPath(file.path).folders.slice(folderCounts[index] ? -folderCounts[index] : Infinity).join('/');
+    let folder = tree ? '' : folderOf(index);
     if (folder) folder = fitName(folder, Math.max(room * 0.4, room - measure(name) - FOLDER_GAP), measure, FOLDER_SIZE);
-    const nameRoom = room - (folder ? measure(folder, FOLDER_SIZE) + FOLDER_GAP : 0);
     const cls = `dw-file-row${marked.has(index) ? ' dw-on' : ''}${hasCode(file) ? '' : ' dw-no-code'}${showStatuses && file.status === 'deleted' ? ' dw-gone' : ''}`;
     return `<div class="${cls}"${attributes('file', index)} title="${escapeHtml(fileTip(file, showStatuses))}" style="padding-left:${8 + depth * INDENT}px">`
-      + `<span class="dw-file-name">${escapeHtml(fitName(name, nameRoom, measure))}</span>${folder && `<span class="dw-folder">${escapeHtml(folder)}</span>`}`
+      + `<span class="dw-file-name">${escapeHtml(fitName(name, room - folderWidth(folder), measure))}</span>${folder && `<span class="dw-folder">${escapeHtml(folder)}</span>`}`
       + `<span class="dw-space"></span>${signsHtml(file, showStatuses)}</div>`;
   }
 
@@ -79,8 +90,7 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
     get hidden() { return hidden ?? main.clientWidth < 760; },
     draw() {
       if (side.hidden) return;
-      const max = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, main.clientWidth * 0.45));
-      el.style.width = `${clamp(width ?? (main.clientWidth < 1000 ? 200 : 236), MIN_WIDTH, max)}px`;
+      el.style.width = `${clamp(width ?? (main.clientWidth < 1000 ? 200 : 236), MIN_WIDTH, maxWidth())}px`;
       head.innerHTML = `<b>${filesCount(files.length)}${common ? ` в ${escapeHtml(common)}` : ''}</b>`
         + buttonHtml('tree', '', tree ? 'list' : 'folder', tree ? 'Показать списком' : 'Показать по папкам');
       const { scrollTop } = list;
@@ -95,6 +105,20 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
       reveal();
     },
     toggle() { hidden = !side.hidden; },
+    resize() {
+      const from = side.hidden ? 0 : el.offsetWidth;
+      const before = width;
+      return (dx) => {
+        const next = from + dx;
+        hidden = next < HIDE_AT;
+        // Свёрнутая уводом к краю панель откроется с прежней шириной.
+        width = hidden ? before : clamp(next, MIN_WIDTH, maxWidth());
+      };
+    },
+    fitWidth() {
+      const widest = Math.max(...files.map((file, index) => measure(nameOf(file)) + folderWidth(folderOf(index)) + signsWidth(file)));
+      width = tree ? MAX_WIDTH : clamp(widest + PADDING, MIN_WIDTH, MAX_WIDTH);
+    },
     toggleTree() {
       tree = !tree;
       side.draw();

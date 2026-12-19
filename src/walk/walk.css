@@ -10,6 +10,7 @@
   --dw-hover: rgba(0,0,0,.05);
   --dw-active: rgba(0,0,0,.09);
   --dw-line: .5px solid rgba(0,0,0,.18);
+  --dw-blue: #2c6fd6;
   --dw-lit: rgba(214,74,206,.2);
   --dw-sans: var(--font-sans,system-ui,-apple-system,sans-serif);
   --dw-mono: var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);
@@ -174,32 +175,36 @@
   visibility: hidden;
 }
 
-/* Границы: видны тонкие линии, а место под указателем шире */
+/* Границы: видны тонкие линии, а место под указателем шире. Под указателем линия синеет и тянется */
 .dw-main {
   flex: 1;
   display: flex;
   min-height: 0;
 }
-.dw-side-edge, .dw-text-edge {
+.dw-side-edge, .dw-text-edge, .dw-bottom-edge {
   flex: none;
   position: relative;
   z-index: 7;
+  touch-action: none;
+  user-select: none;
 }
 .dw-side-edge {
   width: 9px;
   margin: 0 -4px;
+  cursor: col-resize;
   background: linear-gradient(rgba(0,0,0,.18) 0 0) 50%/.5px 100% no-repeat;
 }
 .dw-text-edge {
   height: 9px;
   margin: -4px 0;
+  cursor: row-resize;
   background: linear-gradient(rgba(0,0,0,.3) 0 0) 50%/100% .5px no-repeat;
 }
 .dw-bottom-edge {
   position: absolute;
-  z-index: 7;
   inset: auto 0 0;
   height: 8px;
+  cursor: row-resize;
 }
 .dw-bottom-edge::after {
   content: "";
@@ -212,12 +217,28 @@
   border-radius: 2px;
   background: rgba(0,0,0,.17);
 }
+/* У свёрнутой панели граница стоит у левого края: за неё панель можно вытянуть обратно */
 .dw-side-hidden .dw-side {
   display: none;
 }
 .dw-side-hidden .dw-side-edge {
   margin: 0 -9px 0 0;
   background: none;
+}
+.dw-side-edge:is(:hover, .dw-dragged) {
+  background: linear-gradient(var(--dw-blue) 0 0) 50%/2px 100% no-repeat;
+}
+.dw-side-hidden .dw-side-edge:is(:hover, .dw-dragged) {
+  background-position: 0;
+}
+.dw-text-edge:is(:hover, .dw-dragged) {
+  background: linear-gradient(var(--dw-blue) 0 0) 50%/100% 2px no-repeat;
+}
+.dw-bottom-edge:is(:hover, .dw-dragged) {
+  background: linear-gradient(var(--dw-blue) 0 0) 100% 100%/100% 2px no-repeat;
+}
+.dw-bottom-edge:is(:hover, .dw-dragged)::after {
+  background: var(--dw-blue);
 }
 
 /* Панель файлов */

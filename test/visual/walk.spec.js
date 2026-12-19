@@ -286,6 +286,51 @@ test('щелчок по фразе разворачивает свёрнутый
   await expect(page.locator('.dw-far')).toBeHidden();
 });
 
+async function drag(page, selector, dx, dy) {
+  const box = await page.locator(selector).boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 5 });
+  await page.mouse.up();
+}
+
+const size = (page, selector, side) => page.locator(selector).evaluate((el, key) => el[key], side);
+
+test('границы тянутся до своих пределов, двойной щелчок возвращает высоту по тексту', async ({ page }) => {
+  await openWalk(page, 'walk-sizes', PART);
+  await page.setViewportSize({ width: 1340, height: 1700 });
+  await next(page);
+  const height = () => size(page, '.dw', 'offsetHeight');
+  const textHeight = () => size(page, '.dw-text', 'offsetHeight');
+  const sideWidth = () => size(page, '.dw-side', 'offsetWidth');
+  const natural = await textHeight();
+
+  await drag(page, '.dw-bottom-edge', 0, 100);
+  expect(await height()).toBe(960);
+  await drag(page, '.dw-text-edge', 0, -150);
+  expect(await textHeight()).toBe(natural + 150);
+  await next(page);
+  expect(await textHeight(), 'высота одна на все шаги').toBe(natural + 150);
+  await drag(page, '.dw-text-edge', 0, 600);
+  expect(await textHeight()).toBe(60);
+  await page.locator('.dw-text-edge').dblclick();
+  expect(await textHeight()).toBe(natural);
+  await drag(page, '.dw-bottom-edge', 0, -900);
+  expect(await height()).toBe(420);
+  await drag(page, '.dw-bottom-edge', 0, 1100);
+  expect(await height()).toBe(1400);
+
+  await drag(page, '.dw-side-edge', 400, 0);
+  expect(await sideWidth()).toBe(400);
+  await drag(page, '.dw-side-edge', -100, 0);
+  await drag(page, '.dw-side-edge', -280, 0);
+  await expect(page.locator('.dw-side')).toBeHidden();
+  await page.click('[data-act=side]');
+  expect(await sideWidth(), 'прежняя ширина').toBe(300);
+});
+
 test('оборванный блок узнаётся по странице после него, соседние блоки на это не влияют', async ({ page }) => {
   const whole = walk(`${CART}\n@@ step Шаг\nТекст.\n@@ at cart.ts\n+const total = sum(items);`);
   const cut = whole.replace('Текст.', 'Тег </script> в тексте.');

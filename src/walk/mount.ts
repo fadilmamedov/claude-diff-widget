@@ -1,10 +1,11 @@
 import { injectStyles as injectCodeStyles } from '../table';
 import { createCode } from './code';
 import { attributes, clamp, element, iconHtml, messagesHtml } from './controls';
+import { makeDraggable } from './drag';
 import { createLit } from './lit';
 import { createPane, type Pane } from './pane';
 import { createPopover } from './popover';
-import { Session } from './session';
+import { Session, type Spot } from './session';
 import { createSide } from './side';
 import { createText, noteHtml, slideHtml, stepHtml, summaryHtml } from './text';
 import { createTop, stepsListHtml } from './top';
@@ -13,6 +14,7 @@ import CSS from './walk.css';
 
 const DEFAULT_HEIGHT = 860;
 const MIN_HEIGHT = 420;
+const MAX_HEIGHT = 1400;
 /** Высота строки кода, шапки файла и сообщения: по ним высота части прикидывается заранее. */
 const LINE = 20.15;
 const HEAD = 31;
@@ -42,6 +44,16 @@ export function mountWalk(anchor: Element, walk: Walk): void {
   const lit = createLit(code, text.el, fold, keepJump);
   const popover = createPopover(root);
 
+  const sideEdge = element('<div class="dw-side-edge" title="Двойной щелчок — ширина по именам"></div>');
+  const textEdge = element('<div class="dw-text-edge" title="Двойной щелчок — высота по тексту"></div>');
+  const bottomEdge = element('<div class="dw-bottom-edge"></div>');
+
+  // Размеры, которые выбрал владелец. null, пока их выбирает виджет.
+  let ownerHeight: number | null = null;
+  let ownerTextHeight: number | null = null;
+  /** Прокрутка, которую вычислил виджет. При смене ширины верхняя строка остаётся на месте и тогда, когда владелец код не трогал. */
+  let placed: Spot | null = null;
+
   root.append(top.el);
   if (walk.problems.length) root.append(element(`<div class="dw-problems">${messagesHtml(walk.problems)}</div>`));
   if (!walk.steps.length && !walk.files.length) {
@@ -49,10 +61,10 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     anchor.before(root);
     return;
   }
-  if (side) main.append(side.el, element('<div class="dw-side-edge"></div>'));
-  column.append(code.el, element('<div class="dw-text-edge"></div>'), text.el, text.more, lit.far);
+  if (side) main.append(side.el, sideEdge);
+  column.append(code.el, textEdge, text.el, text.more, lit.far);
   main.append(column);
-  root.append(main, popover.el, element('<div class="dw-bottom-edge"></div>'));
+  root.append(main, popover.el, bottomEdge);
   anchor.before(root);
 
   const filePanes = new Map(walk.files.map((file) => [file, createPane(file, file.path, walk.showStatuses, lit.refresh)]));
@@ -94,28 +106,40 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     lit.show(kind === 'step' ? step.pieces : new Map());
     top.update(session);
     side?.mark(panes.flatMap((pane) => pane.file ?? []));
+    placed = null;
     settle();
     text.scrollTo(view.textTop);
   }
 
-  /** Делит место между кодом и текстом. Текст занимает свою высоту, но не больше своей доли или того, что осталось от кода. */
+  /** Место, которое делят код и текст. */
+  function room(): number {
+    return column.clientHeight - parseFloat(getComputedStyle(column).paddingBottom);
+  }
+
+  /** Высота текста: вся, какая ему нужна, но не больше своей доли или того, что осталось от кода. */
+  function autoTextHeight(): number {
+    return Math.min(text.fullHeight(), Math.max(room() * TEXT_SHARE, room() - EDGE - code.fullHeight()));
+  }
+
+  const clampText = (height: number) => clamp(height, MIN_TEXT, Math.max(MIN_TEXT, room() - EDGE - MIN_CODE));
+
+  /** Делит место между кодом и текстом. */
   function layout(): void {
-    if (!root.matches('.dw-only-text, .dw-only-code')) {
-      const room = column.clientHeight - parseFloat(getComputedStyle(column).paddingBottom);
-      const height = Math.min(text.fullHeight(), Math.max(room * TEXT_SHARE, room - EDGE - code.fullHeight()));
-      text.setHeight(clamp(height, MIN_TEXT, Math.max(MIN_TEXT, room - EDGE - MIN_CODE)));
-    }
+    if (!root.matches('.dw-only-text, .dw-only-code')) text.setHeight(clampText(ownerTextHeight ?? autoTextHeight()));
     text.fade();
   }
 
-  /** Раскладывает высоты и ставит прокрутку кода: запомненную, а если владелец код не трогал, вычисленную заново. */
+  /** Раскладывает высоты и ставит прокрутку кода: запомненную, а если владелец код не трогал, вычисленную. */
   function settle(): void {
     layout();
     code.touched = false;
     if (screen() === 'slide') return;
-    const { code: spot } = session.view();
+    const spot = session.view().code ?? placed;
     if (spot) code.restore(spot);
-    else code.toStart();
+    else {
+      code.toStart();
+      placed = code.spot();
+    }
     lit.refresh();
   }
 
@@ -190,8 +214,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     side() {
       leave();
       side!.toggle();
-      drawSide();
-      settle();
+      resizeSide();
     },
     tree: () => side!.toggleTree(),
     folder: (key) => side!.toggleFolder(key),
@@ -238,6 +261,54 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     side.draw();
   }
 
+  /** Панель файлов стала другой ширины, и код с текстом тоже. */
+  function resizeSide(): void {
+    drawSide();
+    settle();
+  }
+
+  makeDraggable(sideEdge, () => {
+    leave();
+    const resize = side!.resize();
+    return (dx) => {
+      resize(dx);
+      resizeSide();
+    };
+  });
+  sideEdge.addEventListener('dblclick', () => {
+    leave();
+    side!.fitWidth();
+    resizeSide();
+  });
+  makeDraggable(textEdge, () => {
+    leave();
+    const from = text.el.offsetHeight;
+    return (_, dy) => {
+      ownerTextHeight = clampText(from - dy);
+      resizeText();
+    };
+  });
+  textEdge.addEventListener('dblclick', () => {
+    leave();
+    ownerTextHeight = null;
+    resizeText();
+  });
+  makeDraggable(bottomEdge, () => {
+    leave();
+    const from = root.offsetHeight;
+    return (_, dy) => {
+      ownerHeight = clamp(from + dy, MIN_HEIGHT, MAX_HEIGHT);
+      setHeight();
+      resizeText();
+    };
+  });
+
+  /** Изменилась только высота, поэтому код стоит на месте, а событие его сдвига, если он кончился, не от владельца. */
+  function resizeText(): void {
+    layout();
+    code.touched = false;
+  }
+
   /** Высота части: обычная, а если содержания мало, по самому высокому экрану. При переходах она не меняется. */
   function ownHeight(): number {
     const codeHeight = (file: WalkFile | null) =>
@@ -260,24 +331,29 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     return clamp(Math.ceil(Math.max(...heights)) + walk.problems.length * MESSAGE + 60, MIN_HEIGHT, DEFAULT_HEIGHT);
   }
 
+  function setHeight(): void {
+    root.style.height = `${ownerHeight ?? ownHeight()}px`;
+  }
+
   drawSide();
-  root.style.height = `${DEFAULT_HEIGHT}px`;
-  root.style.height = `${ownHeight()}px`;
+  setHeight();
   render();
 
   let width = root.clientWidth;
   new ResizeObserver(() => {
     if (root.clientWidth === width) return;
     // Часть нарисовали, пока места под неё ещё не было, и высота посчитана неверно.
-    if (!width) root.style.height = `${ownHeight()}px`;
+    if (!width) {
+      setHeight();
+      placed = null;
+    }
     width = root.clientWidth;
-    drawSide();
-    settle();
+    resizeSide();
   }).observe(root);
   // Шрифты меняют высоту текста и ширину имён.
   document.fonts?.ready.then(() => {
-    drawSide();
-    settle();
+    placed = null;
+    resizeSide();
   });
 }
 

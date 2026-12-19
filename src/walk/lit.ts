@@ -1,13 +1,12 @@
 import type { Code } from './code';
 import { clamp, element } from './controls';
 import type { Pane } from './pane';
+import { HEAD, LINE } from './sizes';
 import type { Piece } from './types';
 
 // Имя подсветки в CSS. Реестр подсветок общий на страницу, но курсор бывает только на одной фразе.
 const HIGHLIGHT = 'dw-lit';
 
-const HEAD = 31;
-const LINE = 20.15;
 // Высота метки вместе с отступом от края.
 const FAR = 30;
 

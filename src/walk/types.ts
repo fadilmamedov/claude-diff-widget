@@ -20,7 +20,7 @@ export interface Walk {
   problems: Problem[];
 }
 
-/** Кусок диффа или фрагмент кода. Это типы нынешних видов, поэтому таблицу строят те же функции. */
+/** Кусок диффа или фрагмент кода. Это типы блоков `text/x-diff` и `text/x-code`, поэтому таблицу строят те же функции. */
 export type Chunk = ({ kind: 'diff' } & Hunk) | ({ kind: 'code' } & Fragment);
 
 /** Файл части: шапка, переданный код и сообщения о нём. */
@@ -99,14 +99,14 @@ export type Problem = { line: number } & (
   | { kind: 'repeated-word' | 'no-value'; word: string }
   | { kind: 'header-in-text'; text: string }
   // шаг
-  | { kind: 'text-missing'; text: string }
+  | { kind: 'text-missing' | 'text-in-quote'; text: string }
   // файл; chunk показывает, перед каким куском стоит сообщение, без него оно под шапкой
   | { kind: 'file-twice' | 'mixed-kinds' }
   | { kind: 'no-header' | 'bad-header'; text: string; chunk: number }
   | { kind: 'no-sign'; text: string; chunk: number }
   | { kind: 'code-brackets'; text: string }
   | { kind: 'bad-status'; text: string }
-  | { kind: 'status-conflict'; status: Status }
+  | { kind: 'status-conflict'; status: Exclude<Status, 'modified'> }
   | { kind: 'bad-mark'; word: 'mark' | 'mark-blue'; text: string }
   | { kind: 'hunk-length'; chunk: number; declared: [old: number, new: number]; actual: [old: number, new: number] }
   | { kind: 'changes-skipped'; chunk: number }
@@ -176,11 +176,12 @@ export interface RawWalk {
   problems: Problem[];
 }
 
-/** Результат поиска места в файле: найденное место, ошибка или место без найденного конца. */
+/** Результат поиска места в файле: найденное место, ошибка или место без найденного конца. start и end — начало и конец цитаты, как их написал агент. */
 export type PlaceResult =
   | { place: Place }
-  | { error: 'not-found' | 'ambiguous' | 'empty' }
-  | { error: 'no-end'; place: Place; end: string };
+  | { error: 'empty' }
+  | { error: 'not-found' | 'ambiguous'; start: string }
+  | { error: 'no-end'; place: Place; start: string; end: string };
 
 /** Результат поиска кусков для фразы. */
 export type PiecesResult = { pieces: Omit<Piece, 'file'>[] } | { error: 'not-found' | 'ambiguous' | 'empty' };

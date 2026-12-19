@@ -8,39 +8,60 @@ import type { FileLine } from './types';
  * кусок и обрывок кода среди текста. names — имена кусков шага строчными буквами.
  */
 export function findTextStart(lines: FileLine[], quote: string[], names: Set<string>): number {
-  const known = new Set(lines.map(({ raw }) => raw));
-  const isDiff = lines.some(({ raw, text }) => raw.length > text.trimEnd().length);
-  let afterBlank = false;
-  let isFirst = true;
-  for (const [index, source] of quote.entries()) {
+  const isCode = codeIn(lines);
+  const first = quote.findIndex((line) => line.trim());
+  return quote.findIndex((source, index) => {
     const line = source.trimEnd();
-    if (!line) {
-      afterBlank = true;
-      continue;
-    }
+    if (!line || isCode(line)) return false;
     // Первая строка обычно и есть цитата, поэтому текстом она считается, только если это законченное предложение.
-    const isText = !isCode(line, known, isDiff)
-      && (hasPhrase(line, names) || (isFirst ? isSentence(line) : isProse(line) || (afterBlank && !looksLikeCode(line))));
-    if (isText) return index;
-    isFirst = false;
-    afterBlank = false;
-  }
-  return -1;
-}
-
-/** Строка, которая точно относится к цитате: многоточие, строка из файла, строка с отступом или со знаком диффа. */
-function isCode(line: string, known: Set<string>, isDiff: boolean): boolean {
-  const shown = showBrackets(line.replace(/⟦([^⟦⟧]*)⟧/g, '$1'));
-  if (shown === '...' || shown === '…' || /^\s/.test(line) || known.has(shown)) return true;
-  // Список Markdown тоже начинается со знака, но после него стоит один пробел и слово.
-  return isDiff && /^[+-]/.test(line) && !/^- [\p{L}`*⟦«"[\d]/u.test(line);
+    return hasPhrase(line, names) || (index === first ? isSentence(line) : isProse(line));
+  });
 }
 
 /**
- * Есть ли в строке фраза, имя которой совпадает с именем куска на этом шаге. Так же выглядит
- * отмеченный в цитате вызов `⟦save⟧(x);`, поэтому вокруг фразы должны быть слова, а не код.
+ * Номер строки цитаты, которая не похожа ни на текст, ни на код вокруг неё, или -1: в диффе она
+ * без знака, а в коде как есть стоит после пустой строки. Переносить её в текст нельзя, но
+ * сообщить о ней стоит.
  */
-function hasPhrase(line: string, names: Set<string>): boolean {
+export function findStranger(lines: FileLine[], quote: string[]): number {
+  const isCode = codeIn(lines);
+  const first = quote.findIndex((line) => line.trim());
+  return quote.findIndex((line, i) => i > first && line.trim() && (isDiffCode(lines) || !quote[i - 1].trim()) && !isCode(line.trimEnd()));
+}
+
+/** Есть ли в коде знаки диффа. Если кода нет и сверить не с чем, знак в начале строки тоже считается знаком диффа. */
+function isDiffCode(lines: FileLine[]): boolean {
+  return !lines.length || lines.some(({ raw, text }) => raw.length > text.trimEnd().length);
+}
+
+/** Узнаёт строки, которые точно относятся к цитате: многоточие, строку из файла или почти такую же, строку с отступом или со знаком диффа. */
+function codeIn(lines: FileLine[]): (line: string) => boolean {
+  const known = [...new Set(lines.map(({ raw }) => raw))];
+  const isDiff = isDiffCode(lines);
+  return (line) => {
+    const shown = showBrackets(line.replace(/⟦([^⟦⟧]*)⟧/g, '$1'));
+    if (shown === '...' || shown === '…' || /^\s/.test(line) || known.some((other) => isAlmost(shown, other))) return true;
+    // Список Markdown тоже начинается со знака, но после него стоит один пробел и слово.
+    return isDiff && /^[+-]/.test(line) && !/^- [\p{L}`*⟦«"[\d]/u.test(line);
+  };
+}
+
+/** Отличаются ли строки только в одном месте: так выглядит строка кода, процитированная с опечаткой. */
+function isAlmost(a: string, b: string): boolean {
+  const length = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < length && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  return (start + end) * 2 > Math.max(a.length, b.length);
+}
+
+/**
+ * Есть ли в строке фраза, имя которой совпадает с именем куска на этом шаге. Это самый надёжный
+ * признак текста, но так же выглядит отмеченный в цитате вызов `⟦save⟧(x);`, поэтому вокруг
+ * фразы должны быть слова, а не код.
+ */
+export function hasPhrase(line: string, names: Set<string>): boolean {
   let found = false;
   const around = line.replace(/⟦[^⟦⟧]+⟧\(([\p{L}\p{N}_-]+)\)/gu, (_, name: string) => {
     found ||= names.has(name.toLowerCase());
@@ -64,7 +85,7 @@ function isProse(line: string): boolean {
   // Код почти никогда не начинается со слова не латиницей, если это не комментарий, а текст на русском — почти всегда.
   const rest = withoutCode(line);
   const first = rest.match(/\p{L}+/u)?.[0] ?? '';
-  if (/[^\x00-\x7F]/.test(first) && !/[{}]|=>|;$|^(\/\/|\/\*|\* |# )/.test(rest)) return true;
+  if (/[^\x00-\x7F]/.test(first) && !/[{}]|=>|;$|^(\/\/|\/\*|\* |# |<!--|-- |%)/.test(rest)) return true;
   return isSentence(line);
 }
 

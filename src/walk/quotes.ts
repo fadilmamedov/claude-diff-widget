@@ -6,11 +6,15 @@ interface Mark {
   from: number;
   to: number;
   pair: number;
+  /** Пара занимает и соседние строки. */
+  isPartial: boolean;
 }
 
 /** Строка цитаты без скобок и без пробелов в конце. */
 interface QuoteLine {
   text: string;
+  /** Та же строка, как её написал агент. */
+  source: string;
   marks: Mark[];
 }
 
@@ -21,7 +25,7 @@ interface Chosen extends Mark {
 
 /** Найденный диапазон. chosen пуст, если нужно всё процитированное. */
 type Range = { from: number; to: number; chosen: Chosen[] };
-type RangeResult = Range | { error: 'not-found' | 'ambiguous' } | { error: 'no-end'; start: number; end: string };
+type RangeResult = Range | { error: 'not-found' | 'ambiguous' } | { error: 'no-end'; start: number; end: QuoteLine[] };
 
 /**
  * Находит место шага: целые строки от начала цитаты до её конца. Если в цитате есть
@@ -32,7 +36,8 @@ export function findPlace(lines: FileLine[], quote: string[]): PlaceResult {
   if (!parts[0]?.length) return { error: 'empty' };
   const found = findRange(lines, parts);
   if ('error' in found) {
-    return found.error === 'no-end' ? { error: 'no-end', place: { lines: [found.start] }, end: found.end } : { error: found.error };
+    const start = sourceOf(parts[0]);
+    return found.error === 'no-end' ? { error: 'no-end', place: { lines: [found.start] }, start, end: sourceOf(found.end) } : { error: found.error, start };
   }
   const { from, to, chosen } = found;
   return { place: chosen.length ? pickLines(lines, chosen[0].row, chosen[chosen.length - 1].row) : pickLines(lines, from, to) };
@@ -69,13 +74,14 @@ function readQuote(quote: string[]): QuoteLine[][] {
 
   const parts: QuoteLine[][] = [[]];
   let start = 0;
-  for (const line of code.split('\n')) {
+  for (const [i, line] of code.split('\n').entries()) {
     const marks = pairs.flatMap(({ from, to }, pair) => {
-      const mark = { from: Math.max(from - start, 0), to: Math.min(to - start, line.length), pair };
+      const isPartial = from < start || to > start + line.length;
+      const mark = { from: Math.max(from - start, 0), to: Math.min(to - start, line.length), pair, isPartial };
       return mark.from < mark.to ? [mark] : [];
     });
     if (line === '...' || line === '…') parts.push([]);
-    else parts[parts.length - 1].push({ text: showBrackets(line), marks });
+    else parts[parts.length - 1].push({ text: showBrackets(line), source: showBrackets(quote[i].trimEnd()), marks });
     start += line.length + 1;
   }
   for (const part of parts) {
@@ -83,6 +89,10 @@ function readQuote(quote: string[]): QuoteLine[][] {
     while (part.length && !part[part.length - 1].text) part.pop();
   }
   return parts;
+}
+
+function sourceOf(part: QuoteLine[]): string {
+  return part.map(({ source }) => source).join('\n');
 }
 
 /** Длина знака диффа в строке, как её цитируют: 1 в диффе, 0 в коде как есть. */
@@ -116,7 +126,7 @@ function findRange(lines: FileLine[], parts: QuoteLine[][]): RangeResult {
   for (const part of parts.slice(1)) {
     let row = Math.max(start, last - part.length + 1);
     while (row < lines.length && !(part.length && matchesAt(lines, row, part))) row++;
-    if (row >= lines.length) return { error: 'no-end', start, end: part.map(({ text }) => text).join('\n') };
+    if (row >= lines.length) return { error: 'no-end', start, end: part };
     chosen.push(...chooseMarked(lines, part, row));
     last = row + part.length - 1;
   }
@@ -135,9 +145,15 @@ function chooseMarked(lines: FileLine[], part: QuoteLine[], row: number): Chosen
  */
 function chooseInLine(line: FileLine, quoted: QuoteLine, row: number, shift: number): Chosen[] {
   const offset = shift - signLength(line);
+  // Подчёркивание на несколько строк не захватывает отступы и пробелы в конце, и здесь их тоже нужно отбросить.
+  const indent = line.text.length - line.text.trimStart().length;
+  const isUnderline = ({ from, to, isPartial }: Mark) => {
+    const [start, end] = isPartial ? [Math.max(from, indent), Math.min(to, line.text.trimEnd().length)] : [from, to];
+    return line.marks.some((mark) => mark.from === start && mark.to === end);
+  };
   return quoted.marks
-    .map(({ from, to, pair }) => ({ row, pair, from: Math.max(from + offset, 0), to: to + offset }))
-    .filter(({ from, to }) => !line.marks.some((mark) => mark.from === from && mark.to === to));
+    .map((mark) => ({ ...mark, row, from: Math.max(mark.from + offset, 0), to: mark.to + offset }))
+    .filter((mark) => !isUnderline(mark));
 }
 
 /** Превращает каждую пару скобок в кусок: часть строки, целую строку или несколько строк. */

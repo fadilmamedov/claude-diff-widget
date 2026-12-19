@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { renderMarkdown } from '../../src/walk/markdown';
 import { readSections } from '../../src/walk/sections';
 
 const read = (...lines) => readSections(`\n${lines.join('\n')}\n`);
@@ -50,6 +51,20 @@ test('заголовки кода: без длин, без закрывающи�
     { kind: 'code', start: 27, label: 'CartSummary › return', line: 5 },
     { kind: 'code', start: 30, label: '', line: 6 },
   ]);
+});
+
+test('подпись читается и без закрывающих @@, а текст git вместо неё пропускается', () => {
+  const labels = (...headers) => read('@@ file a.ts', ...headers).files[0].code.map(({ oldStart, newStart, start, label }) => [oldStart ?? start, newStart, label]);
+  expect(labels('@@ -10,2 +20,3 >> подпись', '@@ -10 +20 @@ >> b', '@@ -10 +20 @@ int f() {', '@@ 30 >> c'))
+    .toEqual([[10, 20, 'подпись'], [10, 20, 'b'], [10, 20, ''], [30, undefined, 'c']]);
+});
+
+test('скобки из самого текста видны во всех значениях разделов', () => {
+  const walk = read('@@ file src/\\⟦id\\⟧.ts', '@@ was \\⟦old\\⟧.ts', '@@ 1 @@ >> \\⟦f\\⟧', 'x', '@@ step \\⟦Ш\\⟧', '@@ at \\⟦id\\⟧.ts', 'x', '@@ summary Итог \\⟦и\\⟧');
+  expect(walk.files[0]).toMatchObject({ path: 'src/⟦id⟧.ts', was: '⟦old⟧.ts' });
+  expect(walk.files[0].code[0].label).toBe('⟦f⟧');
+  expect(walk.steps[0]).toMatchObject({ title: '⟦Ш⟧', places: [{ path: '⟦id⟧.ts' }] });
+  expect(renderMarkdown(walk.summary)).toBe('<p>Итог ⟦и⟧</p>\n');
 });
 
 test('непрочитанный заголовок передаётся целиком, чтобы о нём можно было сообщить', () => {

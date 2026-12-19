@@ -3,6 +3,7 @@ import type { Problem, RawFile, RawHeader, RawLine, RawQuote, RawStep, RawWalk }
 
 const FILE_WORDS = ['status', 'was', 'lang', 'mark', 'mark-blue', 'note'] as const;
 const STEP_WORDS = ['about', 'text', 'at', 'ref'] as const;
+const TEXT_WORDS = ['note', 'text', 'summary'] as const;
 const WORDS = ['part', 'file', ...FILE_WORDS, 'step', ...STEP_WORDS, 'summary'] as const;
 type Word = (typeof WORDS)[number];
 
@@ -113,14 +114,12 @@ export function readSections(source: string): RawWalk {
         sink = textSink((text) => { walk.summary = joinTexts(walk.summary, text); });
         break;
     }
-    // Короткий текст можно написать в самой строке раздела.
-    if (value && (word === 'note' || word === 'text' || word === 'summary')) sink!.add({ text: value, line });
   };
   const stepText = (target: RawStep): Sink => textSink((text) => { target.text = joinTexts(target.text, text); });
 
   /** Показывает непрочитанную строку в сообщении вместе со всем, что стоит под ней. */
   const lose = (kind: 'unknown-word' | 'misplaced-word', text: string, line: number): void => {
-    const problem = { kind, line, text: showBrackets(text), body: '' };
+    const problem = { kind, line, text, body: '' };
     owner().problems.push(problem);
     const body: string[] = [];
     texts.push({ lines: body, save: (saved) => { problem.body = showBrackets(saved); } });
@@ -131,13 +130,15 @@ export function readSections(source: string): RawWalk {
     const line = index + 1;
     const escaped = /^\\+@@/.test(source);
     const text = escaped ? source.slice(1) : source;
-    const directive = escaped || index <= fenceEnd ? null : readDirective(text, sink?.kind === 'code' && afterHunk);
+    // Спрятанные скобки нужны только коду, цитатам и Markdown. Значения разделов и сообщения получают строку, как она есть.
+    const shown = showBrackets(text);
+    const directive = escaped || index <= fenceEnd ? null : readDirective(shown, sink?.kind === 'code' && afterHunk);
 
     if (!directive) {
       if (sink?.kind === 'text' && index > fenceEnd) fenceEnd = Math.max(fenceEnd, findFenceEnd(lines, index));
       if (sink) sink.add({ text, line });
       else if (text.trim()) {
-        if (!stray) walk.problems.push(stray = { kind: 'stray', line, text: showBrackets(text), count: 0 });
+        if (!stray) walk.problems.push(stray = { kind: 'stray', line, text: shown, count: 0 });
         stray.count++;
       }
     } else if (directive.type === 'header') {
@@ -147,22 +148,24 @@ export function readSections(source: string): RawWalk {
         afterHunk = directive.header.kind === 'diff';
         sink = codeSink(file);
       } else {
-        if (sink?.kind !== 'quote') owner().problems.push({ kind: 'header-in-text', line, text: showBrackets(text) });
+        if (sink?.kind !== 'quote') owner().problems.push({ kind: 'header-in-text', line, text: shown });
         sink?.add({ text, line });
       }
     } else if (directive.type === 'unknown') {
-      lose('unknown-word', text, line);
+      lose('unknown-word', shown, line);
     } else {
       const { word, value, typo } = directive;
       const lacksFile = isOneOf(FILE_WORDS, word) && !file;
       const lacksStep = isOneOf(STEP_WORDS, word) && !step;
       if (lacksFile || lacksStep) {
         if (lacksStep) orphan ||= line;
-        lose('misplaced-word', text, line);
+        lose('misplaced-word', shown, line);
         return;
       }
-      open(word, word === 'step' || word === 'about' || word === 'part' ? showBrackets(value) : value, line);
-      if (typo !== undefined) owner().problems.push({ kind: 'typo', line, text: showBrackets(text), word });
+      open(word, value, line);
+      // Короткий текст можно написать в самой строке раздела.
+      if (value && isOneOf(TEXT_WORDS, word)) sink!.add({ text: text.slice(shown.lastIndexOf(value)).slice(0, value.length), line });
+      if (typo !== undefined) owner().problems.push({ kind: 'typo', line, text: shown, word });
     }
   });
 
@@ -178,10 +181,13 @@ export function readSections(source: string): RawWalk {
 /**
  * Оборвался ли блок на `</script>` из кода или текста. after — HTML страницы сразу за блоком.
  * Остаток блока виден в нём по разделам, по второму закрывающему тегу без открывающего и по
- * знаку вплотную к первому: так `</script>` стоит внутри кавычек. Обычный текст, другие блоки
- * и подключение скрипта ничего такого не содержат.
+ * знаку вплотную к первому: так `</script>` стоит внутри кавычек. Обычный текст и подключение
+ * скрипта ничего такого не содержат, а соседний блок с кодом может показывать пример этого же
+ * формата, поэтому такие блоки не смотрятся. Если же в блоке есть `<\/script`, это не сосед, а
+ * пример из потерянной половины, который захватил всё после себя.
  */
-export function isCut(after: string): boolean {
+export function isCut(page: string): boolean {
+  const after = page.replace(/<script\b[^>]*type="text\/x-(?:diff|code)"[^>]*>[\s\S]*?<\/script\s*>/gi, (block) => (/<\\+\/script/i.test(block) ? block : ''));
   if (/^[`'"|)\],;\\]/.test(after) || /^(?:(?!<script\b)[\s\S])*<\/script\b/i.test(after)) return true;
   return after.split(/\r\n?|\n/).some((line) => {
     const directive = readDirective(line);
@@ -220,15 +226,15 @@ function readDirective(text: string, inDiff = false): Directive | null {
  */
 function readHeader(text: string): RawHeader | null {
   const number = (digits: string | undefined) => (digits === undefined ? undefined : Number(digits));
-  const label = (found: string | undefined) => showBrackets(found ?? '').trim();
-  const diff = text.match(/^@@\s*-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?(?:\s*@@(?:\s*>>(.*))?.*)?$/);
+  const label = (found: string | undefined) => (found ?? '').trim();
+  const diff = text.match(/^@@\s*-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?(?:\s*(?:@@\s*)?>>(.*)|\s*@@.*|\s*)$/);
   if (diff) {
     return { kind: 'diff', oldStart: Number(diff[1]), oldLength: number(diff[2]), newStart: Number(diff[3]), newLength: number(diff[4]), label: label(diff[5]), line: 0 };
   }
   const code = text.match(/^@@\s*(\d+)\s*(?:@@\s*)?(?:>>(.*))?$/);
   if (code) return { kind: 'code', start: Number(code[1]), label: label(code[2]), line: 0 };
   const bad = text.match(/^@@\s*-?(\d+)/);
-  return bad && { kind: 'code', start: Number(bad[1]), label: '', line: 0, bad: showBrackets(text) };
+  return bad && { kind: 'code', start: Number(bad[1]), label: '', line: 0, bad: text };
 }
 
 /**

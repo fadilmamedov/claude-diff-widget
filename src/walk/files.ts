@@ -231,12 +231,12 @@ function readStatus(given: string, was: string, chunks: Chunk[], line: number, p
     if (given) problems.push({ kind: 'bad-status', line, text: given });
     return deriveStatus(was, chunks);
   }
+  if (given === 'modified') return given;
   const types = diffTypes(chunks);
   const conflict = {
     added: types.has('-') || types.has(' '),
     deleted: types.has('+') || types.has(' '),
     renamed: !was,
-    modified: false,
     unchanged: types.has('+') || types.has('-'),
   }[given];
   if (conflict) problems.push({ kind: 'status-conflict', line, status: given });

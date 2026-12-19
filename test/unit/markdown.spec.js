@@ -179,3 +179,8 @@ test('скобки из самого текста, спрятанные при �
   expect(renderMarkdown(text, names('a'))).toBe('<p>Скобки ⟦x⟧(a) и <span class="dw-ref" data-ref="a">фраза <code>⟦</code></span></p>\n');
   expect(phrasesIn(text)).toEqual([{ name: 'a', text: 'фраза `⟦`' }]);
 });
+
+test('определение ссылки не пропадает, а остаётся текстом', () => {
+  expect(renderMarkdown('до\n\n[прим]: https://a.b/c "Имя"\n\nпосле')).toContain('[прим]: <a href="https://a.b/c"');
+  expect(renderMarkdown('[текст][id]\n\n[id]: https://a.b')).toContain('[текст][id]');
+});

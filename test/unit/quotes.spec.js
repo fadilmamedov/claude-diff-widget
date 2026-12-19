@@ -47,14 +47,14 @@ test.describe('место', () => {
 
   test('может пересекать пропуск, но подряд идущие строки через него не идут', () => {
     expect(at('  ⟦save⟧(x);\n...\n}', CODE)).toEqual([3, 4, 5]);
-    expect(place(CODE, '  save(x);\n  run();')).toEqual({ error: 'not-found' });
+    expect(place(CODE, '  save(x);\n  run();')).toMatchObject({ error: 'not-found' });
   });
 
   test('сравнение строгое: знак и отступ важны', () => {
-    expect(place(DIFF, 'const c = 3;')).toEqual({ error: 'not-found' });
-    expect(place(DIFF, '+ const c = 3;')).toEqual({ error: 'not-found' });
-    expect(place(CODE, 'stop();')).toEqual({ error: 'not-found' });
-    expect(place(DIFF, '+const b = ...')).toEqual({ error: 'not-found' });
+    expect(place(DIFF, 'const c = 3;')).toEqual({ error: 'not-found', start: 'const c = 3;' });
+    expect(place(DIFF, '+ const c = 3;')).toMatchObject({ error: 'not-found' });
+    expect(place(CODE, 'stop();')).toMatchObject({ error: 'not-found' });
+    expect(place(DIFF, '+const b = ...')).toMatchObject({ error: 'not-found' });
   });
 
   test('пробелы в конце, пустые строки вокруг и потерянный пробел контекста не мешают', () => {
@@ -65,7 +65,7 @@ test.describe('место', () => {
   });
 
   test('повтор начала — ошибка, следующая строка его уточняет', () => {
-    expect(place(CODE, '  run();')).toEqual({ error: 'ambiguous' });
+    expect(place(CODE, '  run();')).toMatchObject({ error: 'ambiguous' });
     expect(at('  run();\n  stop();', CODE)).toEqual([0, 1]);
   });
 
@@ -76,8 +76,8 @@ test.describe('место', () => {
   });
 
   test('без конца известна только первая строка', () => {
-    expect(place(DIFF, '+const c = 3;\n...\n+const b = next();')).toEqual({ error: 'no-end', place: { lines: [3] }, end: '+const b = next();' });
-    expect(place(DIFF, '+const c = 3;\n...')).toEqual({ error: 'no-end', place: { lines: [3] }, end: '' });
+    expect(place(DIFF, '+const c = 3;\n...\n+const b = next();')).toEqual({ error: 'no-end', place: { lines: [3] }, start: '+const c = 3;', end: '+const b = next();' });
+    expect(place(DIFF, '+const c = 3;\n...')).toMatchObject({ error: 'no-end', place: { lines: [3] }, end: '' });
   });
 
   test('скобки оставляют часть цитаты, остальное уточняет поиск', () => {
@@ -89,10 +89,16 @@ test.describe('место', () => {
     expect(at('+const b = ⟦next()⟧;\n...\n+const c = 3;')).toEqual([2, 3]);
   });
 
+  test('скопированное подчёркивание на несколько строк тоже не сужает место', () => {
+    const call = '@@ -0,0 +1 @@\n+const a = 1;\n+return ⟦foo(\n+  bar,\n+  baz)⟧;\n+done();';
+    expect(at('+const a = 1;\n+return ⟦foo(\n+  bar,\n+  baz)⟧;\n+done();', call)).toEqual([0, 1, 2, 3, 4]);
+    expect(at('return ⟦foo(\n  bar,\n  baz)⟧;\ndone();', call.replace('-0,0 +1', '1').replace(/^\+/gm, ''))).toEqual([1, 2, 3, 4]);
+  });
+
   test('нет цитаты или начала', () => {
     expect(place(DIFF, '\n')).toEqual({ error: 'empty' });
     expect(place(DIFF, '...\n+const c = 3;')).toEqual({ error: 'empty' });
-    expect(findPlace([], ['x'])).toEqual({ error: 'not-found' });
+    expect(findPlace([], ['x'])).toEqual({ error: 'not-found', start: 'x' });
   });
 
   test('многоточие с отступом — это код', () => {

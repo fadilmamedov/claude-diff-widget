@@ -24,6 +24,7 @@ const TWO = `@@ file src/b/two.ts
 `;
 const read = (text) => readWalk(`\n${text}\n`);
 const kinds = (text) => read(text).problems.map(({ kind }) => kind);
+const noText = (quote) => at(quote).replace('\nтекст\n', '\n');
 /** Шаг с одним местом и шаг с фразой x и её куском на двух файлах. */
 const at = (quote, file = 'one.ts') => `${ONE}${TWO}@@ step Шаг\nтекст\n@@ at ${file}\n${quote}`;
 const ref = (quote, file = 'two.ts', text = '⟦фраза⟧(x)') => `${ONE}${TWO}@@ step Шаг\n${text}\n@@ at one.ts\n const a = 1;\n@@ at two.ts\n  stop();\n@@ ref x ${file}\n${quote}`;
@@ -80,9 +81,12 @@ const CASES = {
   'итог без шагов': [`${ONE}@@ summary\nитог`, ['summary-without-steps']],
   'нет ни шагов, ни файлов': ['@@ part Имя', ['empty-part']],
   'у шага и части нет названия': [`${ONE}@@ step\nтекст`, []],
-  'текст шага стоит после места': [at('+const c = 3;\n\nЗдесь появляется третья константа.'), ['text-after-quote']],
-  'текст стоит после куска, который не нашёлся': [ref('sto\nЗдесь о нём.'), ['ref-not-found', 'text-after-quote']],
-  'текст вместо цитаты': [at('Здесь всё сказано одним длинным предложением.'), ['place-empty', 'text-after-quote']],
+  'текст шага стоит после места': [noText('+const c = 3;\n\nЗдесь появляется третья константа.'), ['text-after-quote']],
+  'свой текст есть, под местом ещё один': [at('+const c = 3;\n\nЗдесь появляется третья константа.'), ['place-not-found']],
+  'свой текст есть, под куском ещё один': [ref('stop\nЗдесь о нём.'), ['ref-not-found', 'text-in-quote']],
+  'свой текст есть, под куском ещё один с его фразой': [ref('stop\nЗдесь ⟦о нём⟧(x).'), ['text-after-quote']],
+  'свой текст есть, под куском что-то непонятное': [ref('stop\n\nSee below'), ['ref-not-found', 'text-in-quote']],
+  'текст вместо цитаты': [noText('Здесь всё сказано одним длинным предложением.'), ['place-empty', 'text-after-quote']],
   'у шага нет текста, а цитата не нашлась': [`${ONE}@@ step Ш\n@@ at one.ts\n const a = 1;\n@@ ref x\n+const c = 3;\nSee below`, ['ref-not-found', 'ref-without-phrase', 'text-missing']],
   'имя фразы в другом регистре': [ref('stop', 'two.ts', '⟦фраза⟧(X)'), []],
   'имя в другом регистре подходит двум кускам': [`${ref('stop', 'two.ts', '⟦фраза⟧(Xy) ⟦а⟧(x)')}\n@@ ref xy\nstop\n@@ ref xY\nsave`.replace('save', 'end'), ['phrase-without-ref', 'ref-not-found', 'ref-without-phrase', 'ref-without-phrase']],
@@ -124,10 +128,15 @@ test.describe('блок оборвался на </script> из своего со
     expect(isQuiet(part.problems[0])).toBe(false);
   });
 
+  test('пример в потерянной половине не скрывает остальное, даже если браузер счёл его блоком', () => {
+    expect(cut('\n<script type="text/x-code">\nx\n<\\/script>\n@@ summary\nИтог\n</script>')).toHaveLength(1);
+  });
+
   test('обычное продолжение страницы обрывом не считается', () => {
     for (const after of [
       '', '\n', '\n<script src="diff.js"></script>\n', '<script src="diff.js"></script></div></body>', '<p>Текст</p>', '\nТекст под виджетом, например про @@ step.',
       '\n<script type="text/x-diff" data-file="a.ts">\n@@ -1 +1 @@ >> step\n-a\n+b\n</script>\n<script type="text/x-code">\n@@ 27 @@\n@@count = 0\n</script>',
+      '\n<script type="text/x-code" data-file="README.md">\n@@ 1 @@\nПример блока:\n@@ step Название\nтекст\n</script>',
     ]) expect(cut(after), after).toEqual([]);
   });
 });
@@ -157,16 +166,22 @@ test.describe('текст шага под цитатой', () => {
   const step = (text) => read(text).part.steps[0];
 
   test('встаёт в конец текста шага по порядку, а цитаты остаются прежними', () => {
-    const { text, files, pieces } = step(`${ONE}${TWO}@@ step Ш\nНачало.\n@@ at two.ts\n  stop();\nСередина, и ⟦фраза⟧(x).\n@@ at one.ts\n-const b = 2;\n...\n+const c = 3;\n\n| а | б |\n| --- | --- |\n@@ ref x two.ts\n  stop();\n\nКонец.\n\n- список`);
-    expect(text).toBe('Начало.\n\nСередина, и ⟦фраза⟧(x).\n\n| а | б |\n| --- | --- |\n\nКонец.\n\n- список');
+    const { text, files, pieces } = step(`${ONE}${TWO}@@ step Ш\n@@ at two.ts\n  stop();\nСередина, и ⟦фраза⟧(x).\n@@ at one.ts\n-const b = 2;\n...\n+const c = 3;\n\n| а | б |\n| --- | --- |\n@@ ref x two.ts\n  stop();\n\nКонец.\n\n- список`);
+    expect(text).toBe('Середина, и ⟦фраза⟧(x).\n\n| а | б |\n| --- | --- |\n\nКонец.\n\n- список');
     expect(files.map(({ places }) => places.map(({ lines }) => lines))).toEqual([[[1]], [[1, 2, 3]]]);
     expect(pieces.get('x')).toMatchObject([{ lines: [1] }]);
   });
 
   test('узнаётся и без пустой строки', () => {
     for (const line of ['Текст.', '`stop` больше не нужен', '⟦Вызов⟧(x) ниже', '## Итог', '```ts', '| а | б |', '1. Раз', 'This call is not needed any more.']) {
-      expect(step(ref(`  stop();\n${line}`)).text, line).toBe(`⟦фраза⟧(x)\n\n${line}`);
+      expect(step(ref(`  stop();\n${line}`, 'two.ts', '')).text, line).toBe(line);
     }
+  });
+
+  test('если у шага есть свой текст, нужна фраза с именем куска, зато берётся весь хвост', () => {
+    expect(step(ref('  stop();\nЗдесь о нём.')).text).toBe('⟦фраза⟧(x)');
+    expect(step(ref('  stop();\nЗдесь о нём.\n\nИ о ⟦вызове⟧(X) тоже')).text).toBe('⟦фраза⟧(x)\n\nЗдесь о нём.\n\nИ о ⟦вызове⟧(X) тоже');
+    expect(step(ref('  stop();\nЗдесь о ⟦другом⟧(y).')).text).toBe('⟦фраза⟧(x)');
   });
 
   test('цитата с пустой строкой внутри остаётся цитатой', () => {
@@ -174,6 +189,24 @@ test.describe('текст шага под цитатой', () => {
     const { text, files } = step(`${code}@@ step Ш\nтекст\n@@ at a.md\nПервый абзац.\n\nВторой абзац.`);
     expect(text).toBe('текст');
     expect(files[0].places).toEqual([{ lines: [0, 1, 2] }]);
+  });
+
+  test('опечатка в коде без точек с запятой не сужает место', () => {
+    const codes = { yml: ['name: ci', '', 'on: push', 'jobs:'], py: ['import os', '', '# Складывает числа', 'def add(a, b):'], html: ['<ul>', '<!-- Список -->', '</ul>'], md: ['# Корзина', '', 'Здесь считается сумма заказа.'] };
+    for (const [name, code] of Object.entries(codes)) {
+      for (const own of ['Текст.', '']) {
+        const quote = code.map((line, i) => (i === code.length - 2 || (name === 'md' && i === 2) ? line.replace(/(\p{L})(?=\p{L}{2})/u, '') : line));
+        const { part, problems } = read(`@@ file a.${name}\n@@ 1 @@\n${code.join('\n')}\n@@ step Ш\n@@ text\n${own}\n@@ at a.${name}\n${quote.join('\n')}`);
+        expect(problems.map(({ kind }) => kind).filter((kind) => kind !== 'text-missing'), `${name} ${own}`).toEqual(['place-not-found']);
+        expect(part.steps[0].text).toBe(own);
+      }
+    }
+  });
+
+  test('без кода файла строка со знаком текстом не считается', () => {
+    const { part } = read('@@ step Ш\n@@ at нет.ts\n+// Считаем сумму\n+let a = 1;\n+Итого по заказу считается здесь.');
+    expect(part.steps[0].text).toBe('');
+    expect(part.steps[0].files[0].problems).toMatchObject([{ kind: 'file-missing' }]);
   });
 
   test('опечатка в коде текстом не становится', () => {

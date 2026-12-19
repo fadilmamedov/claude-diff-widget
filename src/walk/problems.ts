@@ -13,7 +13,7 @@ const CONFLICT: Record<Status, string> = {
 
 /** Тихая ли проблема: о ней пишут только консоль и проверка из командной строки. */
 export function isQuiet({ kind }: Problem): boolean {
-  return kind.startsWith('ref-') || kind.startsWith('phrase-');
+  return kind.startsWith('ref-') || kind.startsWith('phrase-') || kind === 'text-after-quote';
 }
 
 /** Сообщение о проблеме. В code стоит то, что написал агент. */
@@ -41,6 +41,8 @@ export function problemMessage(problem: Problem): Message {
       return { text: 'После служебного слова ничего не указано:', code: `@@ ${problem.word}` };
     case 'header-in-text':
       return { text: 'Среди текста стоит заголовок кода:', code: problem.text };
+    case 'text-missing':
+      return { text: 'У этого шага нет текста. Возможно, он попал в цитату, которая не нашлась:', code: problem.text };
 
     case 'file-twice':
       return { text: 'Файл передан дважды, его код показан подряд' };
@@ -82,6 +84,8 @@ export function problemMessage(problem: Problem): Message {
         ? { text: 'Отмечена только первая строка места, потому что его конец не найден. Конец, как указал агент:', code: problem.text }
         : { text: 'Отмечена только первая строка места, потому что его конец не указан. Начало, как указал агент:', code: problem.start };
 
+    case 'text-after-quote':
+      return { text: 'Текст шага стоит сразу после цитаты, без «@@ text», и прочитан как текст. Он начинается так:', code: problem.text };
     case 'ref-name':
       return { text: 'У куска нет имени или в нём есть лишние символы:', code: problem.text };
     case 'ref-not-found':

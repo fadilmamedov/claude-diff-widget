@@ -97,6 +97,8 @@ export type Problem = { line: number } & (
   | { kind: 'typo'; text: string; word: string }
   | { kind: 'repeated-word' | 'no-value'; word: string }
   | { kind: 'header-in-text'; text: string }
+  // шаг
+  | { kind: 'text-missing'; text: string }
   // файл; chunk показывает, перед каким куском стоит сообщение, без него оно под шапкой
   | { kind: 'file-twice' | 'mixed-kinds' }
   | { kind: 'no-header' | 'bad-header'; text: string; chunk: number }
@@ -112,6 +114,7 @@ export type Problem = { line: number } & (
   | { kind: 'place-not-found' | 'place-ambiguous'; path: string; text: string }
   | { kind: 'place-no-end'; path: string; start: string; text: string }
   // тихие
+  | { kind: 'text-after-quote'; text: string }
   | { kind: 'ref-name'; text: string }
   | { kind: 'ref-not-found' | 'ref-ambiguous' | 'ref-empty' | 'ref-file-missing' | 'ref-file-not-on-step'; name: string; path: string; text: string }
   | { kind: 'ref-without-phrase'; name: string }

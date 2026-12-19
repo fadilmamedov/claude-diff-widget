@@ -3,7 +3,8 @@ import { findFile, readFiles, showsStatuses } from './files';
 import { phrasesIn } from './markdown';
 import { findPieces, findPlace } from './quotes';
 import { readSections } from './sections';
-import type { Piece, Problem, RawStep, Step, StepFile, Walk, WalkFile } from './types';
+import { findTextStart } from './tails';
+import type { Piece, Problem, RawQuote, RawStep, Step, StepFile, Walk, WalkFile } from './types';
 
 /**
  * Читает блок `text/x-walk`. problems — все проблемы по порядку строк, вместе с теми, о которых
@@ -42,7 +43,8 @@ export function readWalk(text: string): { part: Walk; problems: Problem[] } {
 }
 
 /** Находит места шага и куски для его фраз. Ошибки мест попадают к файлам шага, ошибки кусков в quiet. */
-function readStep(raw: RawStep, files: WalkFile[], quiet: Problem[]): Step {
+function readStep(written: RawStep, files: WalkFile[], quiet: Problem[]): Step {
+  const raw = separateText(written, files, quiet);
   const { title, about, text, line, problems } = raw;
   const step: Step = { title, about, text, slide: !raw.places.length && !problems.length, files: readPlaces(raw, files), pieces: new Map(), problems };
   const phrases = phrasesIn(text);
@@ -62,17 +64,71 @@ function readStep(raw: RawStep, files: WalkFile[], quiet: Problem[]): Step {
     }
     if (!defined.has(ref.name)) defined.set(ref.name, ref.line);
     const found = findRef(ref.path, ref.lines, onStep, files);
-    if (typeof found === 'string') quiet.push({ kind: found, line: ref.line, name: ref.name, path: ref.path, text: showBrackets(ref.lines.join('\n').trim()) });
+    if (typeof found === 'string') quiet.push({ kind: found, line: ref.line, name: ref.name, path: ref.path, text: quoteText(ref) });
     else step.pieces.set(ref.name, [...(step.pieces.get(ref.name) ?? []), ...found]);
   }
 
+  const used = new Set<string>();
   for (const phrase of phrases) {
+    const name = findName(phrase.name, [...defined.keys()]);
     if (!phrase.name) quiet.push({ kind: 'phrase-without-name', line, ...phrase });
-    else if (!defined.has(phrase.name)) quiet.push({ kind: 'phrase-without-ref', line, ...phrase });
+    else if (!name) quiet.push({ kind: 'phrase-without-ref', line, ...phrase });
+    else {
+      used.add(name);
+      // Текст рисуется по имени из фразы, поэтому её написание тоже должно вести к кускам.
+      const pieces = step.pieces.get(name);
+      if (pieces) step.pieces.set(phrase.name, pieces);
+    }
   }
-  const used = new Set(phrases.map(({ name }) => name));
   for (const [name, line] of defined) if (!used.has(name)) quiet.push({ kind: 'ref-without-phrase', line, name });
   return step;
+}
+
+/** Имя куска, к которому относится фраза. Если точного нет, подходит единственное, отличающееся только регистром. */
+function findName(name: string, defined: string[]): string | undefined {
+  if (defined.includes(name)) return name;
+  const same = defined.filter((other) => other.toLowerCase() === name.toLowerCase());
+  return same.length === 1 ? same[0] : undefined;
+}
+
+/** Цитата, как её написал агент. */
+function quoteText({ lines }: RawQuote): string {
+  return showBrackets(lines.join('\n').trim());
+}
+
+/**
+ * Возвращает в текст шага то, что агент написал сразу под цитатой. Без этого текст считался бы
+ * её продолжением, цитата не нашлась бы, и он пропал бы с экрана. Цитата, которая находится
+ * целиком, не меняется, даже если в ней есть пустые строки.
+ */
+function separateText(raw: RawStep, files: WalkFile[], quiet: Problem[]): RawStep {
+  const onStep = raw.places.flatMap(({ path }) => findFile(files, path));
+  const tails: { line: number; text: string }[] = [];
+  const names = new Set(raw.refs.map(({ name }) => name.toLowerCase()));
+  const lost: string[] = [];
+
+  const separate = <Q extends RawQuote>(quote: Q, named: WalkFile[], isFound: (file: WalkFile, lines: string[]) => boolean): Q => {
+    const isFoundIn = (lines: string[]) => named.some((file) => isFound(file, lines));
+    if (isFoundIn(quote.lines)) return quote;
+    const start = findTextStart(named.flatMap((file) => file.lines), quote.lines, names);
+    if (start < 0) {
+      if (quote.lines.some((line) => line.trim())) lost.push(quoteText(quote));
+      return quote;
+    }
+    const text = quote.lines.slice(start);
+    const line = quote.line + 1 + start;
+    tails.push({ line, text: text.join('\n').trimEnd() });
+    quiet.push({ kind: 'text-after-quote', line, text: showBrackets(text[0]) });
+    return { ...quote, lines: quote.lines.slice(0, start) };
+  };
+
+  const places = raw.places.map((place) => separate(place, findFile(files, place.path), (file, lines) => !('error' in findPlace(file.lines, lines))));
+  const refs = raw.refs.map((ref) => separate(ref, ref.path ? findFile(files, ref.path) : onStep, (file, lines) => 'pieces' in findPieces(file.lines, lines)));
+  const text = [raw.text, ...tails.sort((a, b) => a.line - b.line).map((tail) => tail.text)].filter(Boolean).join('\n\n');
+  // Если текста так и нет, а цитата не нашлась, он мог остаться в ней, и владелец должен это видеть.
+  const problems = [...raw.problems];
+  if (places.length && !text && lost.length) problems.push({ kind: 'text-missing', line: raw.line, text: lost.sort((a, b) => b.length - a.length)[0] });
+  return { ...raw, places, refs, text, problems };
 }
 
 /** Собирает файлы шага: каждый один раз, в порядке первых упоминаний, со всеми местами и ошибками. */

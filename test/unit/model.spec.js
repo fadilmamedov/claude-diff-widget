@@ -80,7 +80,12 @@ const CASES = {
   'итог без шагов': [`${ONE}@@ summary\nитог`, ['summary-without-steps']],
   'нет ни шагов, ни файлов': ['@@ part Имя', ['empty-part']],
   'у шага и части нет названия': [`${ONE}@@ step\nтекст`, []],
-  'текст шага стоит после места': [at('+const c = 3;\n\nЗдесь появляется третья константа.'), ['place-not-found']],
+  'текст шага стоит после места': [at('+const c = 3;\n\nЗдесь появляется третья константа.'), ['text-after-quote']],
+  'текст стоит после куска, который не нашёлся': [ref('sto\nЗдесь о нём.'), ['ref-not-found', 'text-after-quote']],
+  'текст вместо цитаты': [at('Здесь всё сказано одним длинным предложением.'), ['place-empty', 'text-after-quote']],
+  'у шага нет текста, а цитата не нашлась': [`${ONE}@@ step Ш\n@@ at one.ts\n const a = 1;\n@@ ref x\n+const c = 3;\nSee below`, ['ref-not-found', 'ref-without-phrase', 'text-missing']],
+  'имя фразы в другом регистре': [ref('stop', 'two.ts', '⟦фраза⟧(X)'), []],
+  'имя в другом регистре подходит двум кускам': [`${ref('stop', 'two.ts', '⟦фраза⟧(Xy) ⟦а⟧(x)')}\n@@ ref xy\nstop\n@@ ref xY\nsave`.replace('save', 'end'), ['phrase-without-ref', 'ref-not-found', 'ref-without-phrase', 'ref-without-phrase']],
 
   'кусок не найден': [ref('sto'), ['ref-not-found']],
   'кусок повторяется': [ref('run()'), ['ref-ambiguous']],
@@ -123,11 +128,47 @@ test('файл с ошибкой места считается названны�
   expect(read(at('+нет')).part.rest.map(({ path }) => path)).toEqual(['src/b/two.ts']);
 });
 
-test('у каждой проблемы есть текст, а молчит виджет только о фразах и их кусках', () => {
+test.describe('текст шага под цитатой', () => {
+  const step = (text) => read(text).part.steps[0];
+
+  test('встаёт в конец текста шага по порядку, а цитаты остаются прежними', () => {
+    const { text, files, pieces } = step(`${ONE}${TWO}@@ step Ш\nНачало.\n@@ at two.ts\n  stop();\nСередина, и ⟦фраза⟧(x).\n@@ at one.ts\n-const b = 2;\n...\n+const c = 3;\n\n| а | б |\n| --- | --- |\n@@ ref x two.ts\n  stop();\n\nКонец.\n\n- список`);
+    expect(text).toBe('Начало.\n\nСередина, и ⟦фраза⟧(x).\n\n| а | б |\n| --- | --- |\n\nКонец.\n\n- список');
+    expect(files.map(({ places }) => places.map(({ lines }) => lines))).toEqual([[[1]], [[1, 2, 3]]]);
+    expect(pieces.get('x')).toMatchObject([{ lines: [1] }]);
+  });
+
+  test('узнаётся и без пустой строки', () => {
+    for (const line of ['Текст.', '`stop` больше не нужен', '⟦Вызов⟧(x) ниже', '## Итог', '```ts', '| а | б |', '1. Раз', 'This call is not needed any more.']) {
+      expect(step(ref(`  stop();\n${line}`)).text, line).toBe(`⟦фраза⟧(x)\n\n${line}`);
+    }
+  });
+
+  test('цитата с пустой строкой внутри остаётся цитатой', () => {
+    const code = '@@ file a.md\n@@ 1 @@\nПервый абзац.\n\nВторой абзац.\n';
+    const { text, files } = step(`${code}@@ step Ш\nтекст\n@@ at a.md\nПервый абзац.\n\nВторой абзац.`);
+    expect(text).toBe('текст');
+    expect(files[0].places).toEqual([{ lines: [0, 1, 2] }]);
+  });
+
+  test('опечатка в коде текстом не становится', () => {
+    for (const quote of ['  stop();\n  rum();', '  stop();\n\n  rum();', '  stop();\n...\n}}', '⟦stop⟧(x);\n⟦rum⟧(y);', '  stop();\n// Комментарий с опечаткой']) {
+      const { part, problems } = read(ref(quote));
+      expect(part.steps[0].text, quote).toBe('⟦фраза⟧(x)');
+      expect(problems.map(({ kind }) => kind), quote).toEqual(['ref-not-found']);
+    }
+  });
+});
+
+test('фраза в другом регистре ведёт к кускам под своим именем', () => {
+  expect(read(ref('stop', 'two.ts', '⟦фраза⟧(X)')).part.steps[0].pieces.get('X')).toHaveLength(1);
+});
+
+test('у каждой проблемы есть текст, а молчит виджет только о фразах, их кусках и прочитанном тексте', () => {
   const all = Object.values(CASES).flatMap(([text]) => read(text).problems);
   for (const problem of all) {
     expect(problemMessage(problem).text).not.toBe('');
-    expect(isQuiet(problem)).toBe(/^(ref|phrase)-/.test(problem.kind));
+    expect(isQuiet(problem)).toBe(/^(ref|phrase)-|^text-after-quote$/.test(problem.kind));
   }
   expect(problemMessage(read(at('+const b = next(1);')).problems[0]))
     .toEqual({ text: 'Место не найдено. Его начало, как указал агент:', code: '+const b = next(1);' });

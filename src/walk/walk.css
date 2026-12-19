@@ -1,0 +1,707 @@
+/*
+ * Вид, который проводит по коду. Строки кода, шапки файлов и меню рисуют классы dv-… из styles.css,
+ * здесь только то, чем они отличаются внутри .dw.
+ */
+.dw {
+  --dw-ink: var(--text-primary,#1f1e1d);
+  --dw-secondary: var(--text-secondary,#5f5e5a);
+  --dw-muted: var(--text-muted,#888780);
+  --dw-neutral: var(--bg-neutral,#f4f3ef);
+  --dw-hover: rgba(0,0,0,.05);
+  --dw-active: rgba(0,0,0,.09);
+  --dw-line: .5px solid rgba(0,0,0,.18);
+  --dw-sans: var(--font-sans,system-ui,-apple-system,sans-serif);
+  --dw-mono: var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: .5px solid rgba(0,0,0,.3);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--dw-ink);
+  font: 13px/20px var(--dw-sans);
+  -webkit-font-smoothing: antialiased;
+}
+.dw ~ .dw, .dw ~ .dv, .dv ~ .dw {
+  margin-top: 16px;
+}
+.dw, .dw * {
+  box-sizing: border-box;
+  outline: 0;
+}
+.dw i {
+  font-style: normal;
+}
+.dw [hidden] {
+  display: none!important;
+}
+.dw [role=button] {
+  cursor: pointer;
+  user-select: none;
+}
+.dw-button {
+  flex: none;
+  width: 26px;
+  height: 24px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  color: var(--dw-secondary);
+}
+.dw-button:hover {
+  background: var(--dw-hover);
+  color: var(--dw-ink);
+}
+.dw-code, .dw-text, .dw-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* Значки файла: одни и те же в панели, в шапке файла и в итоге */
+.dw-sign {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font: 500 12px/20px var(--dw-sans);
+  color: var(--dw-muted);
+}
+.dw-sign.dw-added {
+  color: #1a7f37;
+}
+.dw-sign.dw-deleted {
+  color: #c0392f;
+}
+.dw-sign.dw-modified {
+  color: #946200;
+}
+.dw-sign.dw-renamed {
+  color: #185fa5;
+}
+.dw-sign.dw-unknown {
+  color: #b35900;
+}
+.dw-sign.ti {
+  font-size: 14px;
+  font-family: tabler-icons!important;
+}
+
+/* Верхняя строка. Справа место под кнопку приложения */
+.dw-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 48px 0 8px;
+  border-bottom: var(--dw-line);
+}
+.dw-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.dw-modes {
+  flex: none;
+  display: flex;
+  height: 26px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--dw-active);
+  color: var(--dw-secondary);
+}
+.dw-mode {
+  display: flex;
+  border-radius: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dw-mode:hover, .dw-mode.dw-on {
+  color: var(--dw-ink);
+}
+.dw-mode.dw-on {
+  background: #fff;
+  box-shadow: 0 0 0 .5px rgba(0,0,0,.18);
+}
+.dw-mode-files {
+  align-items: center;
+  padding: 0 12px;
+}
+.dw-number {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px 0 6px;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+}
+/* Ширина сразу под самый длинный номер, чтобы кнопки не сдвигались */
+.dw-number span {
+  display: inline-grid;
+  justify-items: center;
+}
+.dw-number span::after {
+  content: attr(data-longest);
+  height: 0;
+  visibility: hidden;
+}
+.dw-number .ti {
+  font-size: 12px;
+  color: var(--dw-muted);
+}
+.dw-arrow {
+  width: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  font-size: 16px;
+}
+.dw-on > .dw-arrow:hover, .dw-on > .dw-number:hover {
+  background: var(--dw-active);
+}
+.dw-arrow.dw-off {
+  opacity: .25;
+  pointer-events: none;
+}
+.dw-mode:not(.dw-on) .dw-arrow, .dw-mode:not(.dw-on) .dw-number .ti {
+  visibility: hidden;
+}
+
+/* Границы: видны тонкие линии, а место под указателем шире */
+.dw-main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.dw-side-edge, .dw-text-edge {
+  flex: none;
+  position: relative;
+  z-index: 7;
+}
+.dw-side-edge {
+  width: 9px;
+  margin: 0 -4px;
+  background: linear-gradient(rgba(0,0,0,.18) 0 0) 50%/.5px 100% no-repeat;
+}
+.dw-text-edge {
+  height: 9px;
+  margin: -4px 0;
+  background: linear-gradient(rgba(0,0,0,.3) 0 0) 50%/100% .5px no-repeat;
+}
+.dw-bottom-edge {
+  position: absolute;
+  z-index: 7;
+  inset: auto 0 0;
+  height: 8px;
+}
+.dw-bottom-edge::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 32px;
+  height: 3px;
+  margin-left: -16px;
+  border-radius: 2px;
+  background: rgba(0,0,0,.17);
+}
+.dw-side-hidden .dw-side {
+  display: none;
+}
+.dw-side-hidden .dw-side-edge {
+  margin: 0 -9px 0 0;
+  background: none;
+}
+
+/* Панель файлов */
+.dw-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dw-side-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 31px;
+  padding: 0 8px 0 14px;
+  font-size: 12px;
+  color: var(--dw-secondary);
+}
+.dw-side-head b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.dw-list {
+  flex: 1;
+  padding: 1px 6px 12px;
+}
+.dw-file-row, .dw-folder-row {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding-right: 5px;
+  border-radius: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.dw-file-row:hover, .dw-folder-row:hover {
+  background: var(--dw-hover);
+}
+.dw-file-row.dw-on {
+  background: var(--dw-active);
+}
+/* Отмеченные файлы, стоящие подряд, лежат на одной плашке */
+.dw-file-row.dw-on + .dw-file-row.dw-on {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.dw-file-row.dw-on:has(+ .dw-file-row.dw-on) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.dw-no-code .dw-file-name, .dw-folder-row {
+  color: var(--dw-muted);
+}
+.dw-gone .dw-file-name {
+  text-decoration: line-through;
+  text-decoration-color: rgba(0,0,0,.4);
+}
+.dw-folder {
+  color: var(--dw-muted);
+}
+.dw-file-row .dw-folder {
+  padding-left: 7px;
+  font-size: 12px;
+}
+.dw-space {
+  flex: 1;
+}
+.dw-file-row .dw-sign {
+  width: 18px;
+}
+.dw-folder-row .ti {
+  width: 14px;
+  margin-left: -3px;
+  font-size: 12px;
+}
+
+/*
+ * Код. Прокрутка в обе стороны у всей области, поэтому горизонтальная полоса всегда под рукой, а шапки и номера
+ * стоят на месте. Внизу полоска под ручку высоты и стрелку, чтобы они не закрывали текст и код.
+ */
+.dw-column {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-bottom: 14px;
+}
+.dw-code {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  container-type: inline-size;
+  /* Прокрутку при смене содержимого ставит сам виджет */
+  overflow-anchor: none;
+}
+.dw-sheet {
+  width: max-content;
+  min-width: 100%;
+}
+.dw.dv-wrap .dw-sheet {
+  width: 100%;
+}
+.dw-file {
+  display: contents;
+  font: 13px/1.55 var(--dw-mono);
+  color: #1f2328;
+}
+.dw-sheet:not(.dw-unfolded) > .dw-folded > :not(.dv-h) {
+  display: none;
+}
+.dw .dv-h {
+  position: sticky;
+  left: 0;
+  top: calc(var(--dw-index)*31px);
+  bottom: calc((var(--dw-count) - 1 - var(--dw-index))*31px);
+  z-index: 4;
+  width: 100cqw;
+  height: 31px;
+  padding-right: 12px;
+  border-radius: 0;
+}
+.dw-many .dv-h {
+  padding-left: 6px;
+}
+.dw-file + .dw-file .dv-h {
+  box-shadow: 0 -.5px rgba(0,0,0,.22);
+}
+.dw .dv-path {
+  line-height: 20px;
+}
+.dw .dv-path[role]:hover {
+  color: var(--dw-ink);
+}
+.dv-h .dw-button {
+  width: 22px;
+  height: 20px;
+}
+.dw .dv-menu-btn {
+  margin-left: auto;
+}
+.dw .dv-b {
+  overflow: visible;
+  border-radius: 0;
+}
+.dw .dv-t {
+  width: auto;
+}
+.dw-file:not(:last-child) > .dv-b, .dw-file:not(:last-child) > .dw-instead {
+  margin-bottom: 12px;
+}
+.dw-message {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  width: 100cqw;
+  padding: 7px 14px;
+  font: 13px/20px var(--dw-sans);
+  background: #fdf0ee;
+  color: #8f1d18;
+}
+.dw .dw-message code {
+  background: rgba(143,29,24,.08);
+  white-space: pre-wrap;
+}
+.dw .dw-message .dw-lines {
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
+}
+/* Сообщения о всей части стоят над панелями и видны всегда */
+.dw-problems {
+  flex: none;
+  max-height: 30%;
+  overflow: auto;
+  border-bottom: var(--dw-line);
+}
+.dw-problems .dw-message {
+  position: static;
+  width: auto;
+}
+.dw-empty .dw-problems {
+  max-height: none;
+  border-bottom: 0;
+}
+.dw-instead {
+  position: sticky;
+  left: 0;
+  width: 100cqw;
+  padding: 16px 14px;
+}
+/* Номера при горизонтальной прокрутке остаются, поэтому фон строк непрозрачный, на вид он тот же */
+.dw .dv-r {
+  background: #fff;
+}
+.dw .dv-add {
+  background: #dff1ec;
+}
+.dw .dv-del {
+  background: #fbe6e6;
+}
+.dw .dv-mark {
+  background: #feefd8;
+}
+.dw .dv-mark-blue {
+  background: #e1edfa;
+}
+.dw .dv-gap {
+  background: var(--dw-neutral);
+}
+.dw .dv-n, .dw .dv-m {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  background: inherit;
+}
+.dw .dv-n + .dv-n {
+  left: var(--dw-number);
+}
+.dw .dv-m {
+  left: var(--dw-sign);
+}
+/* Строки шага отмечены только у номеров */
+.dw-in .dv-n:not(:empty) {
+  background: #fce0b2;
+  color: #7a4808;
+}
+
+/* Нижняя панель, слайды и итог */
+.dw-text {
+  --dw-up: 0px;
+  --dw-down: 0px;
+  position: relative;
+  flex: none;
+  padding: 11px 14px 4px;
+  mask-image: linear-gradient(transparent,#000 var(--dw-up),#000 calc(100% - var(--dw-down)),transparent);
+}
+.dw-text.dw-above {
+  --dw-up: 22px;
+}
+.dw-text.dw-below {
+  --dw-down: 36px;
+}
+.dw-more {
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  z-index: 8;
+  width: 32px;
+  height: 15px;
+  margin-left: -16px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  color: var(--dw-secondary);
+}
+/* Без панели файлов стрелка оказалась бы над ручкой высоты */
+.dw-side-hidden .dw-more, .dw-main > .dw-column:only-child > .dw-more {
+  margin-left: 24px;
+}
+.dw-more:hover {
+  color: var(--dw-ink);
+  background: var(--dw-hover);
+}
+.dw h1 {
+  margin: 0 0 5px;
+  font-size: 15px;
+  line-height: 23px;
+  font-weight: 600;
+  color: inherit;
+}
+.dw-only-text .dw-code, .dw-only-text .dw-text-edge,
+.dw-only-code .dw-text, .dw-only-code .dw-text-edge, .dw-only-code .dw-more {
+  display: none;
+}
+.dw-only-text .dw-text {
+  flex: 1;
+}
+.dw-only-code .dw-column {
+  padding-bottom: 9px;
+}
+.dw-only-code .dw-code {
+  border-bottom: var(--dw-line);
+}
+.dw-slide {
+  padding: 20px 20px 14px 14px;
+}
+.dw-slide > h1 {
+  margin-bottom: 12px;
+  font-size: 20px;
+  line-height: 28px;
+}
+/* Пробный текст, по которому считается высота */
+.dw-text.dw-probe {
+  position: absolute;
+  inset: 0 0 auto;
+  visibility: hidden;
+}
+
+/* Markdown. Высота строк целая, поэтому черта под фразами везде ложится на пиксели одинаково */
+.dw-md {
+  font: 15px/25px var(--dw-sans);
+  overflow-wrap: break-word;
+}
+.dw-md > * {
+  margin: 0 0 10px;
+}
+.dw-md > :last-child {
+  margin-bottom: 0;
+}
+.dw-md ul, .dw-md ol {
+  padding-left: 22px;
+}
+.dw-md li {
+  margin: 4px 0;
+}
+.dw-md li::marker {
+  color: var(--dw-muted);
+}
+.dw-md li > p, .dw-md li > ul, .dw-md li > ol {
+  margin: 0;
+}
+.dw-md li > p:not(:last-child) {
+  margin-bottom: 6px;
+}
+.dw-md strong {
+  font-weight: 600;
+}
+.dw-md a {
+  color: #185fa5;
+}
+.dw-md h1, .dw-md h2, .dw-md h3, .dw-md h4, .dw-md h5, .dw-md h6, .dw-own > h2 {
+  margin: 20px 0 5px;
+  font-size: 15.5px;
+  line-height: 22px;
+  font-weight: 600;
+  color: inherit;
+}
+.dw-md > :first-child {
+  margin-top: 0;
+}
+.dw-md hr {
+  border: 0;
+  border-top: var(--dw-line);
+}
+.dw-md blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--dw-active);
+  color: var(--dw-secondary);
+}
+.dw code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(31,30,29,.06);
+  color: inherit;
+  font: .87em/1.4 var(--dw-mono);
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* Длинные строки блока кода прокручиваются внутри него, в том числе в списке */
+.dw .dw-fence {
+  overflow: auto;
+  padding: 7px 12px;
+  border-radius: 6px;
+  background: var(--dw-neutral);
+  font: 13px/20px var(--dw-mono);
+}
+.dw-md li > .dw-fence {
+  margin: 6px 0;
+}
+.dw .dw-fence code {
+  all: unset;
+  display: block;
+  font: inherit;
+  white-space: pre;
+}
+.dw.dv-wrap .dw-fence code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dw-table {
+  overflow: auto;
+}
+.dw-md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+  line-height: 22px;
+}
+.dw-md th, .dw-md td {
+  padding: 6px 20px 6px 0;
+  border: 0;
+  border-bottom: var(--dw-line);
+  text-align: left;
+  vertical-align: top;
+}
+.dw-md th {
+  font-weight: 500;
+  color: var(--dw-secondary);
+  border-bottom-color: rgba(0,0,0,.4);
+}
+.dw-md td code {
+  overflow-wrap: normal;
+}
+/* Фраза, для которой есть куски кода */
+.dw-ref {
+  border-bottom: 2px solid #cb86d3;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Списки, которые составляет виджет: шаги на первом слайде, файлы в итоге и список шагов во всплывающем окне */
+.dw-own {
+  margin-top: 22px;
+}
+.dw-own > h2 {
+  margin: 0 0 4px;
+}
+.dw-own-list {
+  margin: 0 -8px;
+  font-size: 15px;
+}
+.dw-item {
+  display: grid;
+  grid-template-columns: 20px minmax(0,1fr);
+  column-gap: 10px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  line-height: 22px;
+}
+.dw-item:hover {
+  background: var(--dw-hover);
+}
+.dw-item > :first-child {
+  text-align: right;
+  color: var(--dw-muted);
+  font-variant-numeric: tabular-nums;
+}
+.dw-item .dw-sign {
+  display: inline-block;
+  line-height: 22px;
+  vertical-align: top;
+}
+.dw-item .dw-folder {
+  margin: 0 4px 0 6px;
+  font-size: 13px;
+}
+.dw .dw-own .dw-item {
+  user-select: text;
+}
+.dw-item .dw-md, .dw-about {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dw-secondary);
+}
+.dw-about {
+  overflow-wrap: break-word;
+}
+.dw-item .dw-md > * {
+  margin-bottom: 6px;
+}
+
+/* Список шагов и меню файла */
+.dw-popover {
+  position: absolute;
+  z-index: 9;
+  max-width: calc(100% - 16px);
+  overflow: auto;
+  padding: 4px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 0 0 .5px rgba(0,0,0,.16), 0 4px 14px rgba(0,0,0,.12);
+}
+.dw-popover .dw-item {
+  padding: 3px 12px 3px 4px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.dw-popover .dw-current {
+  background: var(--dw-active);
+}

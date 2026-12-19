@@ -52,6 +52,8 @@ export function problemMessage(problem: Problem): Message {
       return { text: 'Заголовок кода не удалось прочитать, поэтому номера могут быть неверны:', code: problem.text };
     case 'no-sign':
       return { text: 'В изменениях есть строка без знака в начале, возможно, лишняя:', code: problem.text };
+    case 'code-brackets':
+      return { text: 'Скобки в этой строке, похоже, стоят в самом коде, а прочитаны как подчёркивание, поэтому код может быть показан неточно:', code: problem.text };
     case 'bad-status':
       return { text: 'Статус файла назван неизвестным словом:', code: problem.text };
     case 'status-conflict':

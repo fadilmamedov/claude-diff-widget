@@ -73,6 +73,8 @@ const CASES = {
   'файл назван дважды': [`${ONE}${ONE.replace('-1,4 +1,5', '-20,4 +21,5')}`, ['file-twice']],
   'нет заголовка кода': ['@@ file a.ts\nconst x = 1;', ['no-header']],
   'диапазон вместо номера': ['@@ file a.ts\n@@ 5-9 @@\nx', ['bad-header']],
+  'скобки из кода без черты': ['@@ file a.ts\n@@ 1 @@\nx(/[⟦⟧]/)', ['code-brackets']],
+  'скобки из кода с чертой': ['@@ file a.ts\n@@ 1 @@\nx(/[\\⟦\\⟧]/)', []],
   'фон мимо показанных строк': [`@@ file a.ts\n@@ mark 2,99\n@@ 1 @@\nx\ny`, ['bad-mark']],
   'шаги не прочитаны': [`${ONE}@@ chapter Первый\nтекст\n@@ at one.ts\n const a = 1;`, ['unknown-word', 'misplaced-word', 'steps-unreadable']],
   'итог без шагов': [`${ONE}@@ summary\nитог`, ['summary-without-steps']],

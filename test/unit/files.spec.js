@@ -244,6 +244,14 @@ test.describe('пропуск изменений', () => {
   });
 });
 
+test('скобки из самого кода без черты заметны, а подчёркивание нет', () => {
+  const brackets = (code) => read('a.ts', `@@ 1 @@\n${code}`).problems;
+  expect(brackets('ok();\nconst re = /⟦([^⟦⟧]*)⟧/g;\n⟦')).toEqual([{ kind: 'code-brackets', line: 4, text: 'const re = /⟦([^⟦⟧]*)⟧/g;' }]);
+  expect(brackets('// метки ⟦…⟧')).toHaveLength(1);
+  expect(brackets('// одна ⟦ скобка')).toHaveLength(1);
+  expect(brackets('⟦Math.max(⟧a⟦, 0)⟧;\nf(⟦{\n  ...b,\n}⟧);\n\uFDD0…\uFDD1')).toEqual([]);
+});
+
 test.describe('цветной фон', () => {
   test('отмечаются только показанные строки', () => {
     const file = read('a.ts', '@@ 10 @@\na\nb\nc\n@@ 40 @@\nd', { mark: '11-12, 40', markBlue: '12-40' });

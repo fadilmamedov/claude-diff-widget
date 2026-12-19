@@ -18,7 +18,7 @@ interface ReadChunk {
 interface Draft {
   header: RawHeader;
   isDiff: boolean;
-  lines: { type: FileLine['type']; text: string }[];
+  lines: { type: FileLine['type']; text: string; line: number }[];
   /** Сколько строк без единого символа стоит в конце. В диффе неизвестно, контекст это или перенос перед следующим разделом. */
   blank: number;
   /** Первая строка диффа без знака: обычно это контекст, потерявший пробел. */
@@ -127,14 +127,30 @@ function readChunks(mentions: RawFile[], problems: Problem[]): ReadChunk[] {
       if (draft.isDiff && text.startsWith('\\ ')) continue;
       draft.blank = text ? 0 : draft.blank + 1;
       if (draft.isDiff && text && !/^[+\- ]/.test(text)) draft.unsigned ??= item;
-      draft.lines.push(draft.isDiff ? readDiffLine(text) : { type: ' ', text });
+      draft.lines.push({ ...(draft.isDiff ? readDiffLine(text) : { type: ' ', text }), line });
     }
   }
 
+  const suspect = drafts.map(findCodeBrackets).find((line) => line);
+  if (suspect) problems.push({ kind: 'code-brackets', line: suspect.line, text: showBrackets(suspect.text) });
   return drafts.map((draft, chunk) => {
     checkLength(draft, chunk, problems);
     return { header: draft.header, chunk: finishChunk(draft) };
   });
+}
+
+/**
+ * Первая строка, в которой скобки `⟦⟧`, похоже, стоят в самом коде, а не подчёркивают его: они
+ * без пары, пустые или с одним многоточием. Агент забыл поставить перед ними черту, и на экране
+ * они бы пропали.
+ */
+function findCodeBrackets({ lines }: Draft): Draft['lines'][number] | undefined {
+  const left = lines
+    .map(({ text }) => text)
+    .join('\n')
+    .replace(/⟦([^⟦⟧]*)⟧/g, (pair, content: string) => (content === '' || content === '…' ? pair : content))
+    .split('\n');
+  return lines.find((_, i) => /[⟦⟧]/.test(left[i]));
 }
 
 /** Отрезает пустые строки в конце куска и вырезает из кода скобки подчёркивания. */

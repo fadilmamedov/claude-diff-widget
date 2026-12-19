@@ -101,6 +101,7 @@ export type Problem = { line: number } & (
   | { kind: 'file-twice' | 'mixed-kinds' }
   | { kind: 'no-header' | 'bad-header'; text: string; chunk: number }
   | { kind: 'no-sign'; text: string; chunk: number }
+  | { kind: 'code-brackets'; text: string }
   | { kind: 'bad-status'; text: string }
   | { kind: 'status-conflict'; status: Status }
   | { kind: 'bad-mark'; word: 'mark' | 'mark-blue'; text: string }

@@ -1,7 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
-  testDir: 'test/visual',
   snapshotPathTemplate: '{testDir}/snapshots/{arg}-{platform}{ext}',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -18,5 +17,9 @@ export default defineConfig({
     timezoneId: 'UTC',
     colorScheme: 'light',
   },
-  projects: [{ name: 'chromium' }],
+  projects: [
+    { name: 'visual', testDir: 'test/visual' },
+    // Чистые модули без браузера: загрузчик Playwright сам читает TypeScript.
+    { name: 'unit', testDir: 'test/unit' },
+  ],
 });

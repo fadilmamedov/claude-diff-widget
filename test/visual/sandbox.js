@@ -89,12 +89,13 @@ export async function openCase(page, name, { width, html }) {
     function done() { observer.disconnect(); resolve(); }
   }));
   await page.evaluate(() => document.fonts.ready);
-  // Шрифт иконок браузер грузит, только если на странице есть иконки.
+  // Шрифт браузер грузит, только если на странице есть то, что им написано. На слайде, например, может не быть кода.
   const fonts = await page.evaluate(() => ({
     loaded: [...new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')))],
+    code: !!document.querySelector('.dv-h, .dv-c, code'),
     icons: !!document.querySelector('.ti'),
   }));
-  const expected = fonts.icons ? ['JetBrains Mono', 'tabler-icons'] : ['JetBrains Mono'];
+  const expected = [fonts.code && 'JetBrains Mono', fonts.icons && 'tabler-icons'].filter(Boolean);
   expect(fonts.loaded, 'локальные шрифты загружены').toEqual(expect.arrayContaining(expected));
   return page.locator('#root');
 }

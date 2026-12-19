@@ -254,3 +254,8 @@ test('проверка из командной строки: номера стр
 
   expect((await check('none.html', '<p>нет</p>')).code).toBe(2);
 });
+
+test('сообщение о ненайденном конце приводит и начало места, и конец', () => {
+  const [problem] = read(at('-const b = 2;\n...\n-const z = 2;')).problems;
+  expect(problemMessage(problem).code).toBe('-const b = 2;\n...\n-const z = 2;');
+});

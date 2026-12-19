@@ -1,5 +1,5 @@
 import { bindHeader, headerHtml } from './header';
-import { highlight, langFromPath } from './highlight';
+import { colorize, langFromPath } from './highlight';
 import { codeToCopy } from './rows';
 import { drawTable, injectStyles, tableColumns } from './table';
 import type { Table } from './types';
@@ -19,9 +19,5 @@ export function mount(anchor: Element, file: string, lang: string | undefined, t
   bindHeader(root, file, codeToCopy(table.rows));
   anchor.parentNode!.insertBefore(root, anchor);
 
-  const resolvedLang = lang || langFromPath(file);
-  if (!resolvedLang) return;
-  highlight(resolvedLang, table.segments, table.rows.length)
-    .then(view.paint)
-    .catch((error) => console.warn('diff-widget: highlighting skipped', error));
+  colorize(lang || langFromPath(file), table.segments, table.rows.length, view.paint);
 }

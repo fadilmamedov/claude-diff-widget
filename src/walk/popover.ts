@@ -28,6 +28,8 @@ export function createPopover(root: HTMLElement): Popover {
       el.style.top = `${anchor.bottom - box.top + 4}px`;
       el.style.right = `${box.right - anchor.right}px`;
       if (el.offsetLeft < EDGE) el.style.right = `${Math.max(EDGE, root.clientWidth - EDGE - el.offsetWidth)}px`;
+      const current = el.querySelector<HTMLElement>('.dw-current');
+      if (current) el.scrollTop = current.offsetTop - (el.clientHeight - current.offsetHeight) / 2;
       popover.owner = button;
     },
     close() {

@@ -1,9 +1,14 @@
-import { clamp, element } from './controls';
+import { clamp, containWheel, element } from './controls';
 import type { Pane } from './pane';
 import type { Spot } from './session';
+import { HEAD } from './sizes';
+import { stackRoom, stacksAt } from './stacks';
 
-/** Высота шапки файла, та же, что в стилях. */
-const HEAD = 31;
+/** Часть области кода по вертикали. */
+export interface Window {
+  from: number;
+  to: number;
+}
 
 /** Область кода: панели файлов одна под другой с общей прокруткой. Шапки складываются стопками сверху и снизу. */
 export interface Code {
@@ -13,15 +18,20 @@ export interface Code {
   touched: boolean;
   /** notes — сообщения самого шага, они стоят над первым файлом. */
   show(panes: Pane[], notes: string): void;
+  /** Подстраивает стопки шапок под размеры области. Нужно после каждой их смены. */
+  arrange(): void;
   /** Высота всего кода, если развернуть свёрнутые файлы. */
   fullHeight(): number;
-  /** Часть области по вертикали, которую в этом файле не закрывают шапки. */
-  window(pane: Pane): { from: number; to: number };
+  /** Где сейчас виден код файла: между его шапкой и шапкой следующего. */
+  window(pane: Pane): Window;
+  /** Где будет виден код файла, когда прокрутка дойдёт до него. */
+  room(pane: Pane): Window;
   /** Видна ли строка, то есть не за краем и не под шапками. */
   isSeen(pane: Pane, row: HTMLElement): boolean;
+  scrollTo(top: number, left?: number): void;
   /** Показывает начало шага: первое сообщение об ошибке, а если ошибок нет, первое место. */
   toStart(): void;
-  /** Показывает в файле первую строку шага, а без неё ошибку или начало файла. */
+  /** Показывает в файле первую строку шага, а без неё его начало: сообщение об ошибке стоит первым. */
   toPlace(pane: Pane): void;
   /** Прокручивает к строке так, чтобы над ней осталось above строк. */
   toRow(pane: Pane, row: HTMLElement, above: number): void;
@@ -29,7 +39,7 @@ export interface Code {
   restore(spot: Spot): void;
   /** Меняет что-то вокруг, а верхнюю видимую строку оставляет на месте. */
   hold(change: () => void): void;
-  /** Сворачивает или разворачивает файл так, чтобы его шапка осталась на месте. */
+  /** Сворачивает или разворачивает файл. При сворачивании его шапка остаётся на месте. */
   fold(pane: Pane, folded: boolean): void;
 }
 
@@ -38,12 +48,33 @@ export function createCode(onScroll: () => void): Code {
   const el = element('<div class="dw-code"><div class="dw-sheet"></div></div>');
   const sheet = el.firstElementChild as HTMLElement;
   const notes = element('<div class="dw-notes"></div>');
+  /** Файл, чей код сейчас под верхней стопкой. */
+  let current = 0;
 
   const topOf = (item: HTMLElement) => item.getBoundingClientRect().top - el.getBoundingClientRect().top;
-  // Сколько места заслоняют шапки: сверху своя и всех предыдущих файлов, снизу всех следующих.
-  const above = (pane: Pane) => (code.panes.indexOf(pane) + 1) * HEAD;
-  const below = (pane: Pane) => (code.panes.length - 1 - code.panes.indexOf(pane)) * HEAD;
-  const scrollTo = (pane: Pane, item: HTMLElement) => { el.scrollTop += topOf(item) - above(pane); };
+  const stacks = (index: number) => stacksAt(index, code.panes.length, stackRoom(el.clientHeight));
+  /** Прокручивает так, чтобы то, что стоит на высоте y, оказалось под верхней стопкой файла. */
+  const bring = (pane: Pane, y: number) => code.scrollTo(el.scrollTop + y - code.room(pane).from);
+  const bringStart = (pane: Pane) => bring(pane, topOf(pane.start) + HEAD);
+
+  /**
+   * Раздаёт шапкам места в стопках. Пока помещаются все, места не зависят от прокрутки. Иначе
+   * прилипают ближайшие к текущему файлу, а остальные получают место за краем.
+   */
+  function stick(): void {
+    current = 0;
+    code.panes.forEach((pane, index) => {
+      if (topOf(pane.start) <= (stacks(index).above - 1) * HEAD + 1) current = index;
+    });
+    const { above, below } = stacks(current);
+    code.panes.forEach(({ el: pane }, index) => {
+      const slot = index > current ? stacks(index).above - 1 : above - 1 - (current - index);
+      pane.style.setProperty('--dw-above', String(slot));
+      pane.style.setProperty('--dw-below', String(below - (index - current)));
+    });
+  }
+
+  const sheetHeight = () => sheet.getBoundingClientRect().height;
 
   /**
    * Прокручивает до top. Пока есть свёрнутые файлы, кода может не хватить, и тогда шапка уехала бы
@@ -51,9 +82,9 @@ export function createCode(onScroll: () => void): Code {
    */
   function scrollWithTail(top: number): void {
     sheet.style.paddingBottom = '';
-    const missing = top - (el.scrollHeight - el.clientHeight);
-    if (missing > 0 && code.panes.some(({ folded }) => folded)) sheet.style.paddingBottom = `${Math.ceil(missing)}px`;
-    el.scrollTop = top;
+    const missing = top + el.clientHeight - sheetHeight();
+    if (missing > 1 && code.panes.some(({ folded }) => folded)) sheet.style.paddingBottom = `${missing}px`;
+    code.scrollTo(top);
   }
 
   const code: Code = {
@@ -64,45 +95,65 @@ export function createCode(onScroll: () => void): Code {
       code.panes = panes;
       notes.innerHTML = html;
       sheet.style.paddingBottom = '';
-      sheet.style.setProperty('--dw-count', String(panes.length));
       sheet.classList.toggle('dw-many', panes.length > 1);
       sheet.replaceChildren(notes, ...panes.map((pane) => pane.el));
     },
+    arrange() {
+      // Шапки и сообщения шириной с видимую часть. Постоянная полоса прокрутки в неё не входит.
+      sheet.style.setProperty('--dw-width', `${el.getBoundingClientRect().width - (el.offsetWidth - el.clientWidth)}px`);
+      stick();
+      // Черта под кодом занимает до пикселя и полосой прокрутки не считается.
+      el.classList.toggle('dw-has-bar', el.offsetHeight - el.clientHeight > 2);
+      containWheel(el);
+    },
     fullHeight() {
       sheet.classList.add('dw-unfolded');
-      const height = sheet.getBoundingClientRect().height - (parseFloat(sheet.style.paddingBottom) || 0);
+      const height = sheetHeight() - (parseFloat(sheet.style.paddingBottom) || 0);
       sheet.classList.remove('dw-unfolded');
       return Math.ceil(height) + el.offsetHeight - el.clientHeight;
     },
-    window: (pane) => ({ from: above(pane), to: el.clientHeight - below(pane) }),
+    window(pane) {
+      const next = code.panes[code.panes.indexOf(pane) + 1];
+      return { from: topOf(pane.head) + HEAD, to: Math.min(el.clientHeight, next ? topOf(next.head) : Infinity) };
+    },
+    room(pane) {
+      const { above, below } = stacks(code.panes.indexOf(pane));
+      return { from: above * HEAD, to: el.clientHeight - below * HEAD };
+    },
     isSeen(pane, row) {
       const { from, to } = code.window(pane);
       const top = topOf(row);
       return !pane.folded && top + row.offsetHeight > from + 4 && top < to - 4;
     },
+    scrollTo(top, left = el.scrollLeft) {
+      el.scrollTop = top;
+      el.scrollLeft = left;
+      stick();
+    },
     toStart() {
-      el.scrollLeft = 0;
-      const pane = code.panes.find((other) => other.error()) ?? code.panes.find(({ marked }) => marked.length);
-      if (notes.firstChild || !pane) el.scrollTop = 0;
-      else if (pane.error()) scrollTo(pane, pane.error()!);
-      else code.toPlace(pane);
+      const pane = code.panes.find((other) => other.hasErrors()) ?? code.panes.find(({ marked }) => marked.length);
+      if (notes.firstChild || !pane) code.scrollTo(0, 0);
+      else if (pane.hasErrors()) {
+        el.scrollLeft = 0;
+        bringStart(pane);
+      } else code.toPlace(pane);
     },
     toPlace(pane) {
       el.scrollLeft = 0;
       const { marked } = pane;
       if (!marked.length) {
-        const start = pane.error() ?? pane.first();
-        if (start) scrollTo(pane, start);
+        bringStart(pane);
         return;
       }
       const line = marked[0].getBoundingClientRect();
-      const free = el.clientHeight - above(pane) - below(pane) - (marked[marked.length - 1].getBoundingClientRect().bottom - line.top);
+      const { from, to } = code.room(pane);
+      const free = to - from - (marked[marked.length - 1].getBoundingClientRect().bottom - line.top);
       code.toRow(pane, marked[0], code.panes.length > 1 ? 2 : clamp(Math.floor(free / line.height / 2), 2, 5));
     },
     toRow(pane, row, count) {
       const index = pane.rows.indexOf(row) - count;
-      const target = index > 0 ? pane.rows[index] : pane.first();
-      if (target) scrollTo(pane, target);
+      if (index > 0) bring(pane, topOf(pane.rows[index]));
+      else bringStart(pane);
     },
     spot() {
       let row: Spot['row'] = null;
@@ -118,8 +169,7 @@ export function createCode(onScroll: () => void): Code {
       const pane = row && code.panes[row.pane];
       const item = pane && !pane.folded && pane.rows[row.row];
       const shift = item ? topOf(item) - row.y : 0;
-      if (Math.abs(shift) > 1) el.scrollTop += shift;
-      el.scrollLeft = left;
+      code.scrollTo(el.scrollTop + (Math.abs(shift) > 1 ? shift : 0), left);
     },
     hold(change) {
       const spot = code.spot();
@@ -128,26 +178,39 @@ export function createCode(onScroll: () => void): Code {
     },
     fold(pane, folded) {
       const { scrollTop } = el;
-      const y = topOf(pane.head);
-      if (!folded) pane.setFolded(false);
-      const start = pane.first();
-      // Место шапки в самом коде. Если она прилипла сверху, код под ней прокручен, и нужно вернуться к его началу.
-      const stuck = start ? y - (topOf(start) - HEAD) : 0;
-      if (folded) pane.setFolded(true);
-      scrollWithTail(scrollTop - Math.max(0, stuck));
+      if (folded && code.panes.indexOf(pane) < current) {
+        // Файл выше того, который на экране: код под стопкой не должен сдвинуться.
+        const { start } = code.panes[current];
+        const before = topOf(start) + scrollTop;
+        pane.setFolded(true);
+        scrollWithTail(scrollTop + topOf(start) + el.scrollTop - before);
+        return;
+      }
+      // Если шапка прилипла сверху, код под ней прокручен, и нужно вернуться к его началу.
+      const stuck = Math.max(0, topOf(pane.head) - topOf(pane.start));
+      pane.setFolded(folded);
+      scrollWithTail(scrollTop - stuck);
+      if (folded) return;
       // Если код развёрнутого файла оказался за нижним краем, он показывается от начала.
-      if (!folded && start && !code.isSeen(pane, pane.rows[Math.min(3, pane.rows.length - 1)] ?? start)) scrollTo(pane, start);
+      const row = pane.rows[Math.min(3, pane.rows.length - 1)];
+      if (row ? !code.isSeen(pane, row) : topOf(pane.start) + HEAD > code.room(pane).to - 4) bringStart(pane);
     },
   };
 
-  for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+  for (const event of ['wheel', 'touchstart', 'pointerdown']) {
     el.addEventListener(event, () => { code.touched = true; }, { passive: true });
   }
+  // Клавиши прокручивают область, по которой щёлкнули последней, а событие приходит туда, где фокус, чаще всего в body.
+  let isPressed = false;
+  document.addEventListener('pointerdown', ({ target }) => { isPressed = el.contains(target as Node); }, true);
+  document.addEventListener('keydown', ({ target }) => { if (isPressed || el.contains(target as Node)) code.touched = true; }, true);
+
   el.addEventListener('scroll', () => {
+    if (code.panes.length > stackRoom(el.clientHeight)) stick();
     if (!code.touched || !code.panes.length) return;
     // Высота, добавленная под кодом ради шапки, убирается по мере того, как перестаёт быть нужна.
     if (sheet.style.paddingBottom) {
-      const spare = el.scrollHeight - el.clientHeight - el.scrollTop;
+      const spare = sheetHeight() - el.clientHeight - el.scrollTop;
       sheet.style.paddingBottom = `${Math.max(0, parseFloat(sheet.style.paddingBottom) - spare)}px`;
     }
     onScroll();

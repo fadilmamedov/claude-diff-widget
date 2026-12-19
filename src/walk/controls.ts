@@ -89,3 +89,26 @@ export function element(html: string): HTMLElement {
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
+
+/**
+ * Не пускает колесо дальше области, которая прокручивается сама. Если прокручивать в ней нечего,
+ * колесо должно доставаться чату: иначе над неподвижной панелью он кажется зависшим.
+ */
+export function containWheel(el: HTMLElement): void {
+  const own = (isLong: boolean) => (isLong ? 'contain' : 'auto');
+  el.style.overscrollBehavior = `${own(el.scrollWidth > el.clientWidth)} ${own(el.scrollHeight > el.clientHeight)}`;
+}
+
+/**
+ * Отличает нажатие от выделения текста мышью: возвращает функцию, которая отвечает, выделял ли
+ * владелец текст, когда пришло это событие click. Слово, выделенное двойным щелчком, не считается.
+ */
+export function watchSelection(root: HTMLElement): (click: MouseEvent) => boolean {
+  let x = 0;
+  let y = 0;
+  root.addEventListener('pointerdown', ({ clientX, clientY }) => { [x, y] = [clientX, clientY]; }, true);
+  return (click) => {
+    const isDragged = Math.abs(click.clientX - x) + Math.abs(click.clientY - y) > 3;
+    return (isDragged || click.shiftKey) && !getSelection()!.isCollapsed;
+  };
+}

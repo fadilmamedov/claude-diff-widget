@@ -10,8 +10,8 @@ import { isQuiet, problemMessage } from './walk/problems';
 // случай ждёт окончания разбора страницы.
 
 // Тип блока с шагами узнаётся по началу, потому что агент может дописать слово до конца: text/x-walkthrough.
-const BLOCKS = ['[type="text/x-diff"]', '[type="text/x-code"]', '[type^="text/x-walk"]']
-  .map((type) => `script${type}:not([data-rendered])`).join(',');
+const WALKS = 'script[type^="text/x-walk"]';
+const BLOCKS = ['script[type="text/x-diff"]', 'script[type="text/x-code"]', WALKS].map((type) => `${type}:not([data-rendered])`).join(',');
 
 function renderBlocks(): void {
   for (const block of document.querySelectorAll<HTMLScriptElement>(BLOCKS)) {
@@ -46,15 +46,21 @@ function renderWalk(block: HTMLScriptElement): void {
   mountWalk(block, part);
 }
 
-/** HTML страницы от конца блока до следующего блока с шагами: по нему видно, что блок оборвался на `</script>` в тексте. */
+/**
+ * HTML страницы от конца блока до следующего блока с шагами: по нему видно, что блок оборвался на
+ * `</script>` в тексте. Узлы копируются в отдельный документ, потому что в самой странице копии
+ * картинок снова загрузились бы и вызвали свои обработчики.
+ */
 function htmlAfter(block: HTMLScriptElement): string {
-  const blocks = [...document.querySelectorAll('script[type^="text/x-walk"]')];
-  const next = blocks[blocks.indexOf(block) + 1];
-  const range = document.createRange();
-  range.setStartAfter(block);
-  if (next) range.setEndBefore(next);
-  else range.setEnd(document.body, document.body.childNodes.length);
-  const box = document.createElement('div');
+  const index = [...document.querySelectorAll(WALKS)].indexOf(block);
+  const inert = document.implementation.createHTMLDocument('');
+  const page = inert.importNode(document.documentElement, true);
+  const blocks = page.querySelectorAll(WALKS);
+  const range = inert.createRange();
+  range.setStartAfter(blocks[index]);
+  if (blocks[index + 1]) range.setEndBefore(blocks[index + 1]);
+  else range.setEndAfter(page.lastChild!);
+  const box = inert.createElement('div');
   box.append(range.cloneContents());
   return box.innerHTML;
 }

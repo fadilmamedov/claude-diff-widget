@@ -2,13 +2,15 @@ import type { Code } from './code';
 import { clamp, element } from './controls';
 import type { Pane } from './pane';
 import { HEAD, LINE } from './sizes';
+import { stackRoom } from './stacks';
 import type { Piece } from './types';
 
 // Имя подсветки в CSS. Реестр подсветок общий на страницу, но курсор бывает только на одной фразе.
 const HIGHLIGHT = 'dw-lit';
 
-// Высота метки вместе с отступом от края.
-const FAR = 30;
+// Высота метки, и она же вместе с отступом от края.
+const FAR = 22;
+const FAR_ROOM = 30;
 
 /** Подсветка кусков кода из пояснения: наведение на фразу, метка о кусках за краем и переход к ним по щелчку. */
 export interface Lit {
@@ -31,8 +33,8 @@ interface Shown {
   range: Range | null;
 }
 
-/** text — панель с пояснением. unfold разворачивает файл, onJump вызывается после перехода к куску. */
-export function createLit(code: Code, text: HTMLElement, unfold: (pane: Pane) => void, onJump: () => void): Lit {
+/** text — панель с пояснением, isSelecting отличает выделение текста от щелчка. unfold разворачивает файл, onJump вызывается после перехода к куску. */
+export function createLit(code: Code, text: HTMLElement, isSelecting: (click: MouseEvent) => boolean, unfold: (pane: Pane) => void, onJump: () => void): Lit {
   const far = element('<div class="dw-far" hidden></div>');
   let pieces = new Map<string, Piece[]>();
   let phrase: HTMLElement | null = null;
@@ -76,9 +78,21 @@ export function createLit(code: Code, text: HTMLElement, unfold: (pane: Pane) =>
     return { left, right, from, to: edges().left + el.clientWidth };
   }
 
-  /** Прокрутка, при которой кусок виден целиком. Если он виден и так, она равна нынешней. */
-  function target(shown: Shown): { top: number; left: number } {
+  /** Виден ли кусок целиком. Без части строки смотрим только по вертикали: строка бывает шире экрана. */
+  function isWhole(shown: Shown): boolean {
     const { from, to } = code.window(shown.pane);
+    return shown.top >= from - 1 && shown.bottom <= to + 1 && isWholeAcross(shown);
+  }
+
+  function isWholeAcross(shown: Shown): boolean {
+    if (!shown.range) return true;
+    const { left, right, from, to } = sides(shown);
+    return left >= from - 1 && right <= to + 1;
+  }
+
+  /** Прокрутка, при которой кусок виден целиком, насколько он помещается. */
+  function target(shown: Shown): { top: number; left: number } {
+    const { from, to } = code.room(shown.pane);
     const { scrollTop, scrollLeft } = el;
     const highest = scrollTop + shown.top - from;
     const lowest = scrollTop + shown.bottom - to;
@@ -94,7 +108,8 @@ export function createLit(code: Code, text: HTMLElement, unfold: (pane: Pane) =>
       const part = sides(shown);
       // Вбок код сдвигается, только если от начала строк кусок не помещается.
       const beyond = part.right + scrollLeft - part.to;
-      if (beyond > 0) left = Math.min(beyond + 16, part.left + scrollLeft - part.from - 16);
+      if (isWholeAcross(shown)) left = scrollLeft;
+      else if (beyond > 0) left = Math.min(beyond + 16, part.left + scrollLeft - part.from - 16);
     }
     return {
       top: clamp(top, 0, el.scrollHeight - el.clientHeight),
@@ -102,9 +117,11 @@ export function createLit(code: Code, text: HTMLElement, unfold: (pane: Pane) =>
     };
   }
 
-  function isWhole(piece: Piece): boolean {
+  /** Некуда ли вести: кусок виден целиком или виден настолько, насколько помещается. */
+  function isShown(piece: Piece): boolean {
     const shown = paneOf(piece)?.folded ? null : locate(piece);
     if (!shown) return false;
+    if (isWhole(shown)) return true;
     const { top, left } = target(shown);
     return Math.abs(top - el.scrollTop) <= 2 && Math.abs(left - el.scrollLeft) <= 2;
   }
@@ -152,16 +169,26 @@ export function createLit(code: Code, text: HTMLElement, unfold: (pane: Pane) =>
   function showFar({ up, down, left, right }: Record<'up' | 'down' | 'left' | 'right', number>): void {
     far.textContent = [up && `↑ ${up} выше`, down && `↓ ${down} ниже`, left && `← ${left} левее`, right && `→ ${right} правее`].filter(Boolean).join('   ');
     far.hidden = !far.textContent;
-    const count = code.panes.length;
-    const top = up && !down ? count * HEAD + 8 : el.clientHeight - FAR - (count - 1) * HEAD;
-    far.style.top = `${clamp(top, 0, Math.max(0, el.clientHeight - FAR))}px`;
+    const stuck = Math.min(code.panes.length, stackRoom(el.clientHeight));
+    const isAbove = up && !down && !left && !right;
+    far.style.top = `${freeTop(isAbove ? stuck * HEAD + 8 : el.clientHeight - FAR_ROOM - (stuck - 1) * HEAD)}px`;
+  }
+
+  /** Место для метки как можно ближе к нужному, но не на шапке: если кода мало, шапки стоят не у края. */
+  function freeTop(wanted: number): number {
+    const heads = code.panes.map(({ head }) => head.getBoundingClientRect().top - edges().top);
+    const lowest = Math.max(0, el.clientHeight - FAR_ROOM);
+    const places = [wanted, ...heads.map((top) => top + HEAD + 4), ...heads.map((top) => top - FAR - 4)]
+      .filter((top) => top >= 0 && top <= lowest && heads.every((head) => top >= head + HEAD || top + FAR <= head))
+      .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted));
+    return places[0] ?? clamp(wanted, 0, lowest);
   }
 
   /** Ведёт к следующему куску, который виден не целиком, по кругу. */
   function jump(next: HTMLElement): void {
     const own = piecesOf(next);
     const start = (last.get(next) ?? -1) + 1;
-    const index = own.map((_, i) => (start + i) % own.length).find((i) => paneOf(own[i]) && !isWhole(own[i]));
+    const index = own.map((_, i) => (start + i) % own.length).find((i) => paneOf(own[i]) && !isShown(own[i]));
     if (index === undefined) return;
     last.set(next, index);
     const pane = paneOf(own[index])!;
@@ -169,8 +196,9 @@ export function createLit(code: Code, text: HTMLElement, unfold: (pane: Pane) =>
     const shown = locate(own[index]);
     if (!shown) return;
     const { top, left } = target(shown);
-    el.scrollTop = top;
-    el.scrollLeft = left;
+    code.scrollTo(top, left);
+    // Частые щелчки по фразе выделяют в ней слово, а оно владельцу не нужно.
+    getSelection()!.removeAllRanges();
     onJump();
     if (phrase) light(phrase);
   }
@@ -186,7 +214,7 @@ export function createLit(code: Code, text: HTMLElement, unfold: (pane: Pane) =>
   text.addEventListener('click', (event) => {
     const next = phraseAt(event);
     // Выделение текста мышью и ссылка внутри фразы щелчком по фразе не считаются.
-    if (next && getSelection()!.isCollapsed && !(event.target as HTMLElement).closest('a')) jump(next);
+    if (next && !isSelecting(event) && !(event.target as HTMLElement).closest('a')) jump(next);
   });
 
   return {

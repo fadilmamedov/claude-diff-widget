@@ -74,11 +74,11 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return many;
 }
 
-/** Добавляет на страницу стили строк и шапки, один раз. */
-export function injectStyles(): void {
-  if (document.getElementById('dv-styles')) return;
+/** Добавляет стили на страницу, один раз для каждого id. Без параметров это стили строк и шапки. */
+export function injectStyles(id = 'dv-styles', css = CSS): void {
+  if (document.getElementById(id)) return;
   const style = document.createElement('style');
-  style.id = 'dv-styles';
-  style.textContent = CSS;
+  style.id = id;
+  style.textContent = css;
   document.head.appendChild(style);
 }

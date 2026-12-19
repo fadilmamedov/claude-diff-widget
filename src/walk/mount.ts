@@ -1,26 +1,28 @@
-import { injectStyles as injectCodeStyles } from '../table';
+import { injectStyles } from '../table';
 import { createCode } from './code';
-import { attributes, clamp, element, iconHtml, messagesHtml } from './controls';
-import { makeDraggable } from './drag';
+import { attributes, clamp, element, iconHtml, messagesHtml, watchSelection } from './controls';
+import { makeDraggable, watchZoom } from './drag';
 import { createLit } from './lit';
 import { createPane, type Pane } from './pane';
 import { createPopover } from './popover';
 import { Session, type Spot } from './session';
 import { createSide } from './side';
+import { HEAD, LINE } from './sizes';
+import { MIN_CODE } from './stacks';
 import { createText, noteHtml, slideHtml, stepHtml, summaryHtml } from './text';
 import { createTop, stepsListHtml } from './top';
-import type { StepFile, Walk, WalkFile } from './types';
+import type { Problem, Step, StepFile, Walk, WalkFile } from './types';
 import CSS from './walk.css';
 
 const DEFAULT_HEIGHT = 860;
 const MIN_HEIGHT = 420;
 const MAX_HEIGHT = 1400;
-/** Высота строки кода, шапки файла и сообщения: по ним высота части прикидывается заранее. */
-const LINE = 20.15;
-const HEAD = 31;
-const MESSAGE = 34;
+/** Высота разделителя между кусками и промежуток между файлами. */
+const GAP = 24;
+const BETWEEN = 12;
+/** Высота верхней строки, полосы под кодом и рамки, с запасом в пару пикселей на округление. */
+const FRAME = 56;
 const MIN_TEXT = 60;
-const MIN_CODE = 120;
 /** Доля места, которую текст занимает сам, когда кода много. */
 const TEXT_SHARE = 0.42;
 /** Толщина черты между кодом и текстом. */
@@ -30,8 +32,10 @@ const DOUBLE_CLICK = 500;
 
 /** Вставляет перед anchor часть, которая проводит по коду, и связывает её панели между собой. */
 export function mountWalk(anchor: Element, walk: Walk): void {
-  injectCodeStyles();
   injectStyles();
+  // Стили блока `text/x-walk` вставляются вместе с первой частью, поэтому на страницы без неё они не влияют.
+  injectStyles('dw-styles', CSS);
+  watchZoom();
   const session = new Session(walk);
   const hasSide = walk.files.length > 1;
   const root = element('<div class="dw"></div>');
@@ -41,7 +45,8 @@ export function mountWalk(anchor: Element, walk: Walk): void {
   const side = hasSide ? createSide(walk, main) : null;
   const code = createCode(keepCode);
   const text = createText(() => { session.view().textTop = text.el.scrollTop; });
-  const lit = createLit(code, text.el, fold, keepJump);
+  const isSelecting = watchSelection(root);
+  const lit = createLit(code, text.el, isSelecting, fold, keepJump);
   const popover = createPopover(root);
 
   const sideEdge = element('<div class="dw-side-edge" title="Двойной щелчок — ширина по именам"></div>');
@@ -121,12 +126,14 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     return Math.min(text.fullHeight(), Math.max(room() * TEXT_SHARE, room() - EDGE - code.fullHeight()));
   }
 
-  const clampText = (height: number) => clamp(height, MIN_TEXT, Math.max(MIN_TEXT, room() - EDGE - MIN_CODE));
+  const clampText = (height: number) => clamp(height, MIN_TEXT, Math.max(MIN_TEXT, room() - EDGE - HEAD - MIN_CODE));
 
   /** Делит место между кодом и текстом. */
   function layout(): void {
     if (!root.matches('.dw-only-text, .dw-only-code')) text.setHeight(clampText(ownerTextHeight ?? autoTextHeight()));
+    code.arrange();
     text.fade();
+    side?.arrange();
   }
 
   /** Раскладывает высоты и ставит прокрутку кода: запомненную, а если владелец код не трогал, вычисленную. */
@@ -192,6 +199,9 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     keepJump();
   }
 
+  // Окно стоит на месте, а кнопка, под которой оно открыто, уезжает вместе с кодом.
+  code.el.addEventListener('scroll', () => { if (popover.owner && code.el.contains(popover.owner)) popover.close(); });
+
   let returnedAt = 0;
   const actions: Record<string, (arg: string, button: HTMLElement) => void> = {
     go: (step) => go(Number(step)),
@@ -245,9 +255,9 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     const { owner } = popover;
     const inPopover = popover.el.contains(target);
     popover.close();
-    if (!button || (button === owner && !inPopover)) return;
+    if (!button || (button === owner && !inPopover) || button.matches('.dw-off')) return;
     // Ссылка в заметке и выделение текста не открывают строку списка, в которой они стоят.
-    if (button.matches('.dw-own .dw-item') && (target.closest('a') || !getSelection()!.isCollapsed)) return;
+    if (button.matches('.dw-own .dw-item') && (target.closest('a') || isSelecting(event))) return;
     const { act = '', arg = '' } = button.dataset;
     // Второе нажатие двойного щелчка попадает уже на кнопки шагов и не должно ничего делать.
     if (/^(steps|prev|next)$/.test(act) && event.detail > 1 && performance.now() - returnedAt < DOUBLE_CLICK) return;
@@ -301,7 +311,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
       setHeight();
       resizeText();
     };
-  });
+  }, true);
 
   /** Изменилась только высота, поэтому код стоит на месте, а событие его сдвига, если он кончился, не от владельца. */
   function resizeText(): void {
@@ -311,24 +321,32 @@ export function mountWalk(anchor: Element, walk: Walk): void {
 
   /** Высота части: обычная, а если содержания мало, по самому высокому экрану. При переходах она не меняется. */
   function ownHeight(): number {
-    const codeHeight = (file: WalkFile | null) =>
-      (file?.lines.length ? filePanes.get(file)!.rows.length * LINE : 60) + HEAD + (file?.problems.length ?? 0) * MESSAGE;
-    const textHeight = (html: string, slide = false) => {
-      const probe = element(`<div class="dw-text dw-probe${slide ? ' dw-slide' : ''}">${html}</div>`);
+    const measure = (html: string, cls: string) => {
+      if (!html) return 0;
+      const probe = element(`<div class="dw-probe ${cls}">${html}</div>`);
       column.append(probe);
-      const height = probe.offsetHeight;
+      const height = probe.getBoundingClientRect().height;
       probe.remove();
       return height;
     };
+    const textHeight = (html: string) => measure(html, 'dw-text');
+    const slideHeight = (html: string) => measure(html, 'dw-text dw-slide');
+    const messagesHeight = (problems: Problem[]) => measure(messagesHtml(problems), '');
+    const codeHeight = (file: WalkFile | null) => {
+      if (!file) return HEAD;
+      const { rows, rowOf } = filePanes.get(file)!;
+      const body = rows.length ? rowOf.length * LINE + (rows.length - rowOf.length) * GAP : measure(noteHtml(file), '') + 32;
+      return HEAD + body + messagesHeight(file.problems);
+    };
+    const stepHeight = (step: Step) => textHeight(stepHtml(step)) + messagesHeight(step.problems) + (step.files.length - 1) * BETWEEN
+      + step.files.reduce((sum, { file, problems }) => sum + codeHeight(file) + messagesHeight(problems), 0);
     const heights = [
-      side ? walk.files.length * 24 + 50 : 0,
-      ...walk.files.map((file) => codeHeight(file) + (file.note ? textHeight(noteHtml(file)) : 0)),
-      ...walk.steps.map((step) => (step.slide
-        ? textHeight(slideHtml(step, walk.steps), true)
-        : textHeight(stepHtml(step)) + step.files.reduce((sum, { file }) => sum + codeHeight(file), 0))),
-      walk.hasSummary ? textHeight(summaryHtml(walk), true) : 0,
+      side ? walk.files.length * 24 + 44 : 0,
+      ...walk.files.map((file) => codeHeight(file) + (file.note && file.lines.length ? textHeight(noteHtml(file)) : 0)),
+      ...walk.steps.map((step) => (step.slide ? slideHeight(slideHtml(step, walk.steps)) : stepHeight(step))),
+      walk.hasSummary ? slideHeight(summaryHtml(walk)) : 0,
     ];
-    return clamp(Math.ceil(Math.max(...heights)) + walk.problems.length * MESSAGE + 60, MIN_HEIGHT, DEFAULT_HEIGHT);
+    return clamp(Math.ceil(Math.max(...heights)) + messagesHeight(walk.problems) + FRAME, MIN_HEIGHT, DEFAULT_HEIGHT);
   }
 
   function setHeight(): void {
@@ -360,13 +378,4 @@ export function mountWalk(anchor: Element, walk: Walk): void {
 function menuHtml(index: string, wrap: boolean): string {
   return `<div class="dv-menu-item"${attributes('wrap')}>${iconHtml('text-wrap')}Переносить строки${wrap ? iconHtml('check') : ''}</div>`
     + `<div class="dv-menu-item"${attributes('copy', index)}>${iconHtml('copy')}Скопировать код</div>`;
-}
-
-/** Стили нового вида вставляются вместе с первой частью, поэтому на страницы без неё они не влияют. */
-function injectStyles(): void {
-  if (document.getElementById('dw-styles')) return;
-  const style = document.createElement('style');
-  style.id = 'dw-styles';
-  style.textContent = CSS;
-  document.head.append(style);
 }

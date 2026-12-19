@@ -82,7 +82,7 @@ export function problemMessage(problem: Problem): Message {
       return { text: 'Место неоднозначно: его начало встречается в файле несколько раз. Начало, как указал агент:', code: problem.text };
     case 'place-no-end':
       return problem.text
-        ? { text: 'Отмечена только первая строка места, потому что его конец не найден. Конец, как указал агент:', code: problem.text }
+        ? { text: 'Отмечена только первая строка места, потому что его конец не найден. Начало и конец, как указал агент:', code: `${problem.start}\n...\n${problem.text}` }
         : { text: 'Отмечена только первая строка места, потому что его конец не указан. Начало, как указал агент:', code: problem.start };
 
     case 'text-in-quote':

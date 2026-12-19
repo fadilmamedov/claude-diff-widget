@@ -1,5 +1,5 @@
 import { escapeHtml } from '../html';
-import { attributes, buttonHtml, clamp, element, filesCount, fileTip, hasCode, iconHtml, nameOf, signsHtml } from './controls';
+import { attributes, buttonHtml, clamp, containWheel, element, filesCount, fileTip, hasCode, iconHtml, nameOf, signsHtml } from './controls';
 import { commonFolder, fitFolders, fitName, splitPath, telling } from './names';
 import { treeRows } from './tree';
 import type { Walk, WalkFile } from './types';
@@ -23,6 +23,8 @@ export interface Side {
   el: HTMLElement;
   hidden: boolean;
   draw(): void;
+  /** Нужно после смены высоты: от неё зависит, прокручивается ли список. */
+  arrange(): void;
   /** Отмечает файлы и прокручивает список так, чтобы они были видны. */
   mark(files: WalkFile[]): void;
   toggle(): void;
@@ -46,6 +48,7 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
   const closed = new Set<string>();
   let marked = new Set<number>();
   let tree = false;
+  let isDrawn = false;
   // null, пока владелец не выбрал сам: тогда решает ширина виджета.
   let width: number | null = null;
   let hidden: boolean | null = null;
@@ -89,7 +92,10 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
     // В узком чате панель свёрнута, пока её не открыли.
     get hidden() { return hidden ?? main.clientWidth < 760; },
     draw() {
-      if (side.hidden) return;
+      if (side.hidden) {
+        isDrawn = false;
+        return;
+      }
       el.style.width = `${clamp(width ?? (main.clientWidth < 1000 ? 200 : 236), MIN_WIDTH, maxWidth())}px`;
       head.innerHTML = `<b>${filesCount(files.length)}${common ? ` в ${escapeHtml(common)}` : ''}</b>`
         + buttonHtml('tree', '', tree ? 'list' : 'folder', tree ? 'Показать списком' : 'Показать по папкам');
@@ -98,6 +104,14 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
         .map((row) => (row.kind === 'file' ? fileRow(row.index, row.depth) : folderRow(row.key, row.folders, row.depth, row.closed)))
         .join('');
       list.scrollTop = scrollTop;
+      // Пока панель была скрыта, прокрутить её к отмеченным файлам было нельзя.
+      if (!isDrawn) reveal();
+      isDrawn = true;
+      side.arrange();
+    },
+    arrange() {
+      containWheel(list);
+      list.classList.toggle('dw-has-bar', list.offsetWidth > list.clientWidth);
     },
     mark(current) {
       marked = new Set(current.map((file) => files.indexOf(file)));

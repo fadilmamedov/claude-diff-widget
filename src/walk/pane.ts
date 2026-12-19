@@ -1,16 +1,16 @@
 import { copyText, pathHtml, resultIcon } from '../header';
-import { highlight, langFromPath } from '../highlight';
-import { escapeHtml } from '../html';
-import { codeTable, codeToCopy, diffTable } from '../rows';
+import { colorize, langFromPath } from '../highlight';
+import { codeToCopy } from '../rows';
 import { drawTable, tableColumns } from '../table';
-import type { Row, Table } from '../types';
 import { attributes, buttonHtml, element, hasCode, messagesHtml, setButton, signsHtml } from './controls';
+import { paintFences } from './fences';
+import { fileTable } from './filetable';
 import { renderMarkdown } from './markdown';
 import type { Problem, StepFile, WalkFile } from './types';
 
 /** Что меняется у панели файла от шага к шагу. */
 export interface PaneState {
-  /** Место среди панелей на экране: по нему её находят нажатия и по нему складываются шапки. */
+  /** Место среди панелей на экране: по нему её находят нажатия. */
   index: number;
   count: number;
   folded: boolean;
@@ -31,10 +31,10 @@ export interface Pane {
   /** Строки шага по порядку. */
   marked: HTMLElement[];
   folded: boolean;
-  /** Первый элемент под шапкой, если он есть. */
-  first(): HTMLElement | null;
-  /** Первое сообщение об ошибке места на этом шаге. */
-  error(): HTMLElement | null;
+  /** Место шапки в самом коде: сама она бывает прилипшей. */
+  start: HTMLElement;
+  /** Есть ли под шапкой сообщения об ошибках мест этого шага. Они стоят первыми. */
+  hasErrors(): boolean;
   update(state: PaneState): void;
   setFolded(folded: boolean): void;
   copyPath(): Promise<void>;
@@ -47,7 +47,7 @@ export interface Pane {
  */
 export function createPane(file: WalkFile | null, path: string, showStatuses: boolean, onPaint: () => void): Pane {
   const code = file && hasCode(file) ? drawCode(file, onPaint) : null;
-  const el = element(`<div class="dw-file"><div class="dv-h"><i role="button" class="dw-button dw-fold ti ti-chevron-down"${attributes('fold')}></i>`
+  const el = element(`<div class="dw-file"><div class="dw-start"></div><div class="dv-h"><i role="button" class="dw-button dw-fold ti ti-chevron-down"${attributes('fold')}></i>`
     + `${pathHtml(path || 'Без пути')}${buttonHtml('path', '', 'copy', 'Скопировать путь', 'dv-copy')}${file ? signsHtml(file, showStatuses) : ''}`
     + `${code ? buttonHtml('menu', '', 'dots', 'Действия', 'dv-menu-btn') : ''}</div><div class="dw-errors"></div></div>`);
   const head = el.querySelector<HTMLElement>('.dv-h')!;
@@ -70,6 +70,7 @@ export function createPane(file: WalkFile | null, path: string, showStatuses: bo
     el.insertAdjacentHTML('beforeend', `<div class="dw-instead dw-md">${renderMarkdown(file.note || 'Код не передан')}</div>`);
   }
   const instead = el.querySelector<HTMLElement>('.dw-instead');
+  if (instead) paintFences(instead);
 
   const showPathResult = resultIcon(head.querySelector('.dv-copy')!, 'ti-copy');
   const menuButton = head.querySelector<HTMLElement>('.dv-menu-btn');
@@ -84,16 +85,15 @@ export function createPane(file: WalkFile | null, path: string, showStatuses: bo
     rowOf: code?.rowOf ?? [],
     marked: [],
     folded: false,
-    first: () => [...el.children].find((child): child is HTMLElement => child !== head && child.getBoundingClientRect().height > 0) ?? null,
-    error: () => errors.firstElementChild as HTMLElement | null,
+    start: el.firstElementChild as HTMLElement,
+    hasErrors: () => errors.childElementCount > 0,
     update({ index, count, folded, stepFile }) {
-      el.style.setProperty('--dw-index', String(index));
       for (const button of head.querySelectorAll<HTMLElement>('[data-act]')) button.dataset.arg = String(index);
       foldButton.hidden = count < 2;
       pane.setFolded(folded && count > 1);
 
-      // В режиме «Файлы» строк шага нет, поэтому переходить по нажатию на путь некуда.
-      if (stepFile && file) {
+      // В режиме «Файлы» файл один и строк шага нет, поэтому переходить по нажатию на путь некуда.
+      if (stepFile) {
         pathEl.setAttribute('role', 'button');
         pathEl.dataset.act = 'place';
         pathEl.dataset.arg = String(index);
@@ -126,13 +126,10 @@ function drawCode(file: WalkFile, onPaint: () => void) {
   const { table, rowOf, chunkRows } = fileTable(file);
   const { el, rows, paint } = drawTable(table);
   const { cols, number } = tableColumns(table);
-  const lang = file.lang || langFromPath(file.path);
-  if (lang) {
-    highlight(lang, table.segments, table.rows.length)
-      .then(paint)
-      .then(onPaint)
-      .catch((error) => console.warn('diff-widget: highlighting skipped', error));
-  }
+  colorize(file.lang.toLowerCase() || langFromPath(file.path), table.segments, table.rows.length, (tokens) => {
+    paint(tokens);
+    onPaint();
+  });
   return {
     el,
     rows,
@@ -142,44 +139,4 @@ function drawCode(file: WalkFile, onPaint: () => void) {
     text: codeToCopy(table.rows),
     columns: { '--dv-cols': cols, '--dw-number': number, '--dw-sign': table.columns === 2 ? `calc(2 * ${number})` : number },
   };
-}
-
-/**
- * Таблица файла. Изменения и код как есть строят разные функции, поэтому соседние куски одного
- * вида собираются в группы, а строки групп складываются подряд.
- */
-export function fileTable(file: WalkFile): { table: Table; rowOf: number[]; chunkRows: number[] } {
-  const groups: WalkFile['chunks'][] = [];
-  for (const chunk of file.chunks) {
-    const group = groups[groups.length - 1];
-    if (group?.[0].kind === chunk.kind) group.push(chunk);
-    else groups.push([chunk]);
-  }
-
-  const table: Table = { rows: [], segments: [], columns: 1 };
-  const chunkRows: number[] = [];
-  groups.forEach((group, index) => {
-    const part = groupTable(group, file);
-    let row = table.rows.length;
-    group.forEach((chunk, i) => {
-      chunkRows.push(row);
-      row += chunk.lines.length + (index > 0 || i > 0 || chunk.label ? 1 : 0);
-    });
-    if (index > 0) {
-      // Сколько строк пропущено между группами, неизвестно: номера в них могут относиться к разным версиям файла.
-      const gap: Row = { kind: 'gap', label: group[0].label, hidden: 0 };
-      if (part.rows[0]?.kind === 'gap') part.rows[0] = gap;
-      else table.rows.push(gap);
-    }
-    const shift = table.rows.length;
-    table.rows.push(...part.rows);
-    table.segments.push(...part.segments.map(({ lines, map }) => ({ lines, map: map.map((row) => row === null ? null : row + shift) })));
-    if (part.columns === 2) table.columns = 2;
-  });
-  return { table, chunkRows, rowOf: table.rows.flatMap((row, i) => (row.kind === 'line' ? [i] : [])) };
-}
-
-function groupTable(chunks: WalkFile['chunks'], { mark, markBlue }: WalkFile): Table {
-  const hunks = chunks.filter((chunk) => chunk.kind === 'diff');
-  return hunks.length ? diffTable(hunks) : codeTable(chunks.filter((chunk) => chunk.kind === 'code'), mark, markBlue);
 }

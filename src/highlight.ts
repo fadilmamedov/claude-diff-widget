@@ -22,6 +22,9 @@ const LANG_BY_EXT: Record<string, string> = {
 const scriptSrc = (document.currentScript as HTMLScriptElement | null)?.src;
 const LANGS_BASE = scriptSrc ? new URL('langs/', scriptSrc).href : null;
 
+// Так агент называет текст без языка. Загружать для него нечего.
+const PLAIN = new Set(['text', 'txt', 'plain', 'plaintext']);
+
 let highlighterPromise: Promise<HighlighterCore> | undefined;
 const loadedLangs = new Map<string, Promise<void>>();
 
@@ -32,10 +35,21 @@ export function langFromPath(file: string): string | undefined {
 }
 
 /**
+ * Раскрашивает код, когда загрузится язык: paint получает цветные кусочки для строк таблицы.
+ * Пока язык не загрузился, а также без языка и при ошибке код остаётся без цвета.
+ */
+export function colorize(lang: string | undefined, segments: Segment[], rowCount: number, paint: (tokens: (Token[] | undefined)[]) => void): void {
+  if (!lang || PLAIN.has(lang)) return;
+  highlight(lang, segments, rowCount).then(paint).catch((error) => console.warn('diff-widget: highlighting skipped', error));
+}
+
+/**
  * Подсвечивает сегменты и возвращает цветные кусочки для строк таблицы: rowCount элементов,
  * где строки, не попавшие ни в один сегмент, остаются undefined.
  */
-export async function highlight(lang: string, segments: Segment[], rowCount: number): Promise<(Token[] | undefined)[]> {
+async function highlight(lang: string, segments: Segment[], rowCount: number): Promise<(Token[] | undefined)[]> {
+  // Из языка получается адрес файла со скриптом, а `../` увёл бы его из папки langs.
+  if (!/^\w[\w+.-]*$/.test(lang)) throw new Error(`unknown language: ${lang}`);
   const highlighter = await getHighlighter(lang);
   const rowTokens: (Token[] | undefined)[] = new Array(rowCount);
   for (const segment of segments) {

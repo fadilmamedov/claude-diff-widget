@@ -340,3 +340,281 @@ test('оборванный блок узнаётся по странице по�
   await expect(parts.nth(1).locator('.dw-problems')).toHaveText(/блок оборвался/);
   await expect(page.locator('.dw-problems')).toHaveCount(1);
 });
+
+const manyFiles = (count, text) => walk(`${lines(count, (i) => `@@ file src/f${i}.ts\n@@ 1 @@\n${lines(40, (n) => `const f${i}x${n} = 1;`)}`)}
+@@ step Много файлов
+${text}
+${lines(count, (i) => `@@ at f${i}.ts\nconst f${i}x20 = 1;`)}`);
+
+test('когда шапок слишком много, коду остаётся место, и к соседнему файлу можно перейти', async ({ page }) => {
+  await openWalk(page, 'walk-many-heads', manyFiles(16, lines(20, (i) => `Абзац \`${i}\`.\n`)));
+  await drag(page, '.dw-bottom-edge', 0, -600);
+  const check = () => page.locator('.dw-code').evaluate((el) => {
+    const top = el.getBoundingClientRect().top;
+    const heads = [...el.querySelectorAll('.dv-h')].map((head) => head.getBoundingClientRect().top - top).filter((y) => y > -31 && y < el.clientHeight);
+    let free = 0;
+    for (let y = 0; y < el.clientHeight; y++) if (heads.every((head) => y < head || y >= head + 31)) free++;
+    // Шапки не накладываются друг на друга больше, чем наезжающая на соседнюю.
+    return { free, heads: heads.length };
+  });
+  for (const part of [0, 0.2, 0.5, 0.9, 1]) {
+    await page.locator('.dw-code').evaluate((el, value) => { el.scrollTop = (el.scrollHeight - el.clientHeight) * value; }, part);
+    await page.waitForTimeout(50);
+    const { free, heads } = await check();
+    expect(free, `прокрутка ${part}`).toBeGreaterThanOrEqual(119);
+    expect(heads).toBeGreaterThan(1);
+  }
+  await setScroll(page, 0);
+  for (const index of [1, 2, 3, 4, 5, 6, 7]) {
+    await page.locator('.dv-path').nth(index).click();
+    const seen = await page.locator('.dw-code').evaluate((el, i) => {
+      const row = el.querySelectorAll('.dw-in')[i].getBoundingClientRect();
+      const at = document.elementFromPoint(row.left + 60, row.top + 10);
+      return at?.closest('.dw-in') === el.querySelectorAll('.dw-in')[i];
+    }, index);
+    expect(seen, `место файла ${index} не закрыто шапками`).toBe(true);
+  }
+  const y = (await tops(page, '.dv-h'))[7];
+  await page.locator('.dw-fold').nth(7).click();
+  expect(Math.abs((await tops(page, '.dv-h'))[7] - y)).toBeLessThanOrEqual(1);
+});
+
+test('свёрнутый последний файл остаётся на месте, даже если весь код стал короче экрана', async ({ page }) => {
+  await openWalk(page, 'walk-fold-short', walk(`@@ file a.ts\n@@ 1 @@\n${lines(10, (i) => `a${i}();`)}\n@@ file b.ts\n@@ 1 @@\n${lines(60, (i) => `b${i}();`)}
+@@ step Шаг\nТекст.\n@@ at a.ts\na1();\n@@ at b.ts\nb1();`));
+  for (const scroll of [1e6, 200, 60]) {
+    await setScroll(page, scroll);
+    const before = (await tops(page, '.dv-h'))[1];
+    await page.locator('.dw-fold').nth(1).click();
+    expect(Math.abs((await tops(page, '.dv-h'))[1] - before), `прокрутка ${scroll}`).toBeLessThanOrEqual(1);
+    await page.locator('.dw-fold').nth(1).click();
+  }
+});
+
+test('панель файлов показывает отмеченный файл и тогда, когда её открыли после перехода', async ({ page }) => {
+  await openWalk(page, 'walk-side-open', walk(`${lines(45, (i) => `@@ file f${i}.ts\n@@ 1 @@\nx${i}();`)}\n@@ step Слайд\n\`код\`\n@@ step Шаг\nТекст.\n@@ at f43.ts\nx43();`));
+  await page.click('[data-act=side]');
+  await next(page);
+  await page.click('[data-act=side]');
+  const inside = await page.locator('.dw-list').evaluate((el) => {
+    const row = el.querySelector('.dw-on').getBoundingClientRect();
+    return row.top >= el.getBoundingClientRect().top && row.bottom <= el.getBoundingClientRect().bottom;
+  });
+  expect(inside).toBe(true);
+});
+
+test('частые щелчки по фразе ведут по кругу, а видимые куски код не двигают', async ({ page }) => {
+  await openWalk(page, 'walk-phrase-fast', PHRASES);
+  const box = await phrase(page, 'far').boundingBox();
+  const seen = [];
+  for (let i = 1; i <= 4; i++) {
+    await page.mouse.move(box.x + 20, box.y + 10);
+    await page.mouse.down({ clickCount: i });
+    await page.mouse.up({ clickCount: i });
+    seen.push(await scrollTop(page));
+  }
+  expect(seen[0]).not.toBe(seen[1]);
+  expect(seen.slice(2)).toEqual(seen.slice(0, 2));
+
+  const wide = `const wide = '${'щ'.repeat(170)}';`;
+  await openWalk(page, 'walk-phrase-aside', walk(`@@ file a.ts\n@@ 1 @@\nlet abcdefghij = near;\n${wide}\n@@ step Шаг\n⟦фраза⟧(one)\n@@ at a.ts\n${wide}\n@@ ref one\nnear`));
+  await page.locator('.dw-code').evaluate((el) => { el.scrollLeft = 40; });
+  await phrase(page, 'one').hover();
+  await expect(page.locator('.dw-far')).toBeHidden();
+  await phrase(page, 'one').click();
+  expect(await page.locator('.dw-code').evaluate((el) => el.scrollLeft)).toBe(40);
+});
+
+test('метка стоит внизу, если не все куски выше, и не закрывает шапку', async ({ page }) => {
+  await openWalk(page, 'walk-far', walk(`@@ file a.ts\n@@ 1 @@\n${lines(60, (i) => `a${i}();`)}\nlet last = '${'щ'.repeat(200)} edge ';\n@@ file b.ts\n@@ 1 @@\nb();
+@@ step Шаг\n⟦фраза⟧(all) и ⟦другая⟧(b) с \`кодом\`.\n@@ at a.ts\na1();\n@@ at b.ts\nb();\n@@ ref all\na1\n@@ ref all\nedge\n@@ ref b\nb()`));
+  await setScroll(page, 1e6);
+  await phrase(page, 'all').hover();
+  await expect(page.locator('.dw-far')).toHaveText(/^↑ 1 выше\s+→ 1 правее$/);
+  expect(await page.locator('.dw-far').evaluate((el) => el.offsetTop > el.parentElement.querySelector('.dw-code').clientHeight / 2)).toBe(true);
+
+  await page.mouse.move(0, 0);
+  await setScroll(page, 0);
+  for (const index of [1, 0]) await page.locator('.dw-fold').nth(index).click();
+  await phrase(page, 'b').hover();
+  await expect(page.locator('.dw-far')).toBeVisible();
+  const overlap = await page.evaluate(() => {
+    const far = document.querySelector('.dw-far').getBoundingClientRect();
+    return [...document.querySelectorAll('.dv-h')].some((head) => {
+      const box = head.getBoundingClientRect();
+      return box.top < far.bottom && box.bottom > far.top;
+    });
+  });
+  expect(overlap).toBe(false);
+});
+
+test('стрелка прокручивает и самую низкую панель', async ({ page }) => {
+  await openWalk(page, 'walk-more', walk(`${CART}\n@@ step Шаг\n${lines(20, (i) => `Абзац ${i}.\n`)}\n@@ at cart.ts\n+const total = sum(items);`));
+  await drag(page, '.dw-text-edge', 0, 900);
+  await page.click('.dw-more');
+  expect(await size(page, '.dw-text', 'scrollTop')).toBeGreaterThanOrEqual(25);
+});
+
+test('путь отсутствующего файла ведёт к сообщению о нём', async ({ page }) => {
+  await openWalk(page, 'walk-missing', walk(`${ORDERS}\n@@ step Шаг\nТекст.\n@@ at orders.ts\nconst order5 = 5;\n@@ at lost.ts\nx();`));
+  await setScroll(page, 0);
+  await page.locator('.dv-path').nth(1).click();
+  const [y] = await tops(page, '.dw-message');
+  expect(y).toBeLessThan(await size(page, '.dw-code', 'clientHeight') - 30);
+});
+
+test('прокрутка клавишами после нажатия на шапку запоминается', async ({ page }) => {
+  await openWalk(page, 'walk-keys', PART);
+  await next(page);
+  await page.click('.dv-path');
+  await page.keyboard.press('PageDown');
+  await page.waitForTimeout(300);
+  const top = await scrollTop(page);
+  await next(page);
+  await page.click('[data-act=prev]');
+  expect(await scrollTop(page)).toBeCloseTo(top, 0);
+});
+
+test('в длинном списке шагов текущий виден, щелчок по выделенному тексту открывает шаг', async ({ page }) => {
+  const name = 'Название шага, которое занимает в списке две строки, потому что оно длинное';
+  await openWalk(page, 'walk-long-list', walk(`${CART}\n${lines(40, (i) => `@@ step ${name} ${i}${'щ'.repeat(90)}\n\`код\``)}`));
+  await page.click('.dw-number');
+  await page.locator('.dw-popover .dw-item').nth(34).click();
+  await page.click('.dw-number');
+  const popover = page.locator('.dw-popover');
+  const inside = await popover.evaluate((el) => {
+    const row = el.querySelector('.dw-current').getBoundingClientRect();
+    return row.top >= el.getBoundingClientRect().top && row.bottom <= el.getBoundingClientRect().bottom;
+  });
+  expect(inside).toBe(true);
+  expect(await popover.evaluate((el) => el.scrollWidth - el.clientWidth), 'длинное слово переносится').toBe(0);
+  expect(await page.locator('.dw-text').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+
+  await popover.locator('.dw-item').first().click();
+  const item = page.locator('.dw-own .dw-item').nth(2);
+  await item.scrollIntoViewIfNeeded();
+  const box = await item.boundingBox();
+  await page.mouse.move(box.x + 40, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + 12, { steps: 4 });
+  await page.mouse.up();
+  await expect(number(page)).toHaveText('Шаг 1 из 40');
+  await page.mouse.click(box.x + 80, box.y + 12);
+  await expect(number(page)).toHaveText('Шаг 3 из 40');
+});
+
+test('меню файла закрывается, когда код прокрутили', async ({ page }) => {
+  await openWalk(page, 'walk-menu-scroll', PART);
+  await next(page);
+  await page.click('.dv-menu-btn');
+  await expect(page.locator('.dw-popover')).toBeVisible();
+  await wheel(page, 100);
+  await expect(page.locator('.dw-popover')).toBeHidden();
+});
+
+test('небольшая часть помещается целиком, вместе с разделителями, сообщениями и промежутками', async ({ page }) => {
+  const file = (name) => `@@ file ${name}\n@@ 1 @@ >> начало\n${lines(3, (i) => `${name[0]}${i}();`)}\n@@ 20 @@ >> конец\nend();`;
+  await openWalk(page, 'walk-own-height', walk(`${['a.ts', 'b.ts', 'c.ts'].map(file).join('\n')}
+@@ step Шаг\nТекст.\n@@ at a.ts\na1();\n@@ at b.ts\nzzz();\n@@ at c.ts\nyyy();`));
+  expect(await size(page, '.dw', 'offsetHeight')).toBeLessThan(860);
+  expect(await page.locator('.dw-code').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
+test('над панелью, в которой нечего прокручивать, колесо прокручивает страницу, а длинный код его не отдаёт', async ({ page }) => {
+  await openWalk(page, 'walk-wheel', `${PART}<div style="height:2000px"></div>`);
+  const pageTop = () => page.evaluate(() => document.scrollingElement.scrollTop);
+  const roll = async (selector) => {
+    await page.evaluate(() => { document.scrollingElement.scrollTop = 0; });
+    await page.waitForTimeout(200);
+    await page.locator(selector).hover({ position: { x: 100, y: 30 } });
+    await page.mouse.wheel(0, 100);
+    await page.waitForTimeout(200);
+    return pageTop();
+  };
+  await next(page);
+  expect(await roll('.dw-list')).toBe(100);
+  expect(await roll('.dw-text')).toBe(100);
+  await setScroll(page, 1e6);
+  expect(await roll('.dw-code')).toBe(0);
+  await fileRow(page, 'cart.ts').click();
+  expect(await roll('.dw-code')).toBe(100);
+});
+
+test('блоки кода в заметке к файлу без кода раскрашены', async ({ page }) => {
+  await openWalk(page, 'walk-note-fence', walk('@@ file a.css\n@@ note\n```ts\nconst a = 1;\n```'));
+  await expect(page.locator('.dw-instead .dw-fence span[style]').first()).toBeAttached();
+});
+
+test('язык не может увести за пределы папки языков', async ({ page }) => {
+  const asked = [];
+  page.on('request', (request) => asked.push(new URL(request.url()).pathname));
+  await openWalk(page, 'walk-lang', [
+    walk('@@ file a.ts\n@@ lang ../../evil\n@@ 1 @@\nconst a = 1;\n@@ file b.ts\n@@ lang TypeScript\n@@ 1 @@\nconst b = 2;'),
+    '<script type="text/x-code" data-lang="../diff">\nconst c = 3;\n</script>',
+  ].join('\n'));
+  expect(asked.filter((path) => path.endsWith('.js') && !/^\/dist\/(diff|langs\/[\w-]+)\.js$/.test(path))).toEqual([]);
+  expect(asked).toContain('/dist/langs/typescript.js');
+});
+
+test('проверка обрыва не загружает картинки страницы второй раз', async ({ page }) => {
+  await openWalk(page, 'walk-inert', `<script>window.failed = 0;</script>${walk(CART)}<img src="/нет.png" onerror="window.failed++">`);
+  expect(await page.evaluate(() => window.failed)).toBe(1);
+});
+
+test('недоступная «Назад» не похожа на кнопку, а в итоге без статусов нет пустой колонки', async ({ page }) => {
+  await openWalk(page, 'walk-small', walk('@@ file a.ts\n@@ 1 @@\na();\n@@ file b.ts\n@@ 1 @@\nb();\n@@ step Шаг\n`код`'));
+  expect(await page.locator('[data-act=prev]').evaluate((el) => getComputedStyle(el).cursor)).toBe('default');
+  await page.locator('[data-act=prev]').click();
+  await expect(number(page)).toHaveText('Шаг 1 из 1');
+  await next(page);
+  const left = (selector) => page.locator(selector).first().evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return Math.round(range.getBoundingClientRect().left);
+  });
+  expect(await left('.dw-own .dw-item')).toBe(await left('.dw-own h2'));
+});
+
+test('стили хоста для заголовков, списков, таблиц и кода не меняют вид текста', async ({ page }) => {
+  const text = `# Заголовок\n\nАбзац с \`кодом\`, **жирным**, *курсивом* и [ссылкой](https://example.com).\n\n### Ещё\n\n- пункт\n  - вложенный\n\n1. первый\n\n> цитата\n\n| Имя | Число |\n| --- | --- |\n| а | 1 |\n\n---\n\n~~~ts\nconst a = 1;\n~~~`;
+  const part = walk(`${CART}\n@@ step Слайд\n@@ about Описание\n${text}\n@@ step Второй\n${text}`);
+  const look = async (name, html) => {
+    await openWalk(page, name, html);
+    return page.locator('.dw-text').evaluate((el) => {
+      const keys = ['color', 'background', 'border', 'borderRadius', 'margin', 'padding', 'font', 'letterSpacing', 'textTransform'];
+      const { left, top } = el.getBoundingClientRect();
+      return [...el.querySelectorAll('*')].map((item) => {
+        const box = item.getBoundingClientRect();
+        const style = getComputedStyle(item);
+        return [item.tagName, Math.round(box.left - left), Math.round(box.top - top), Math.round(box.width), Math.round(box.height), ...keys.map((key) => style[key]), item.tagName === 'LI' && style.listStyleType];
+      });
+    });
+  };
+  const plain = await look('walk-host-none', part);
+  const host = `<style>
+    h1, h2, h3, p, ul, ol, li, table, thead, tr, th, td, blockquote, pre, code, strong, em, hr {
+      margin: 7px; padding: 9px; border: 3px solid red; border-radius: 6px; background: yellow; color: blue;
+      font-family: serif; font-size: 22px; line-height: 2; letter-spacing: 2px; text-transform: uppercase; list-style: none;
+    }
+    table { border-spacing: 5px; border-collapse: separate; width: auto; }
+  </style>`;
+  expect(await look('walk-host-styles', host + part)).toEqual(plain);
+});
+
+test('нижний край идёт за указателем и при другом масштабе страницы', async ({ page }) => {
+  await openWalk(page, 'walk-zoom', PART);
+  // При масштабе 125% экранные координаты растут в 1,25 раза быстрее координат страницы.
+  const height = await page.evaluate(() => {
+    Element.prototype.setPointerCapture = () => {};
+    const edge = document.querySelector('.dw-bottom-edge');
+    const send = (type, x, y) => edge.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 1, button: type === 'pointermove' ? -1 : 0, clientX: x, clientY: y, screenX: x * 1.25 + 300, screenY: y * 1.25 + 80,
+    }));
+    for (const x of [100, 115, 130]) send('pointermove', x, 500);
+    send('pointerdown', 130, 500);
+    const before = document.querySelector('.dw').offsetHeight;
+    send('pointermove', 130, 600);
+    return document.querySelector('.dw').offsetHeight - before;
+  });
+  expect(height).toBe(100);
+});

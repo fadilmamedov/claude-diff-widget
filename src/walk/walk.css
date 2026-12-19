@@ -32,6 +32,29 @@
   box-sizing: border-box;
   outline: 0;
 }
+/* Хост задаёт свой вид заголовкам, спискам и таблицам, а здесь он свой, поэтому чужое сбрасывается явно */
+.dw h1, .dw h2, .dw h3, .dw h4, .dw h5, .dw h6,
+.dw p, .dw ul, .dw ol, .dw li, .dw blockquote, .dw pre, .dw code, .dw a, .dw strong, .dw em, .dw del, .dw hr,
+.dw table, .dw thead, .dw tbody, .dw tr, .dw th, .dw td {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font-family: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.dw p, .dw li, .dw ul, .dw ol, .dw blockquote, .dw a, .dw strong, .dw em, .dw del,
+.dw hr, .dw thead, .dw tbody, .dw tr, .dw th, .dw td {
+  font-size: inherit;
+  line-height: inherit;
+}
+.dw li {
+  list-style: inherit;
+}
 .dw i {
   font-style: normal;
 }
@@ -58,7 +81,6 @@
 }
 .dw-code, .dw-text, .dw-list {
   overflow: auto;
-  overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
@@ -164,12 +186,12 @@
   border-radius: 5px;
   font-size: 16px;
 }
-.dw-on > .dw-arrow:hover, .dw-on > .dw-number:hover {
+.dw-on > .dw-arrow:not(.dw-off):hover, .dw-on > .dw-number:hover {
   background: var(--dw-active);
 }
 .dw-arrow.dw-off {
   opacity: .25;
-  pointer-events: none;
+  cursor: default;
 }
 .dw-mode:not(.dw-on) .dw-arrow, .dw-mode:not(.dw-on) .dw-number .ti {
   visibility: hidden;
@@ -216,6 +238,15 @@
   margin-left: -16px;
   border-radius: 2px;
   background: rgba(0,0,0,.17);
+}
+/* Постоянная полоса прокрутки лежит у самой границы, поэтому граница отступает и не перехватывает её */
+.dw-code.dw-has-bar + .dw-text-edge {
+  margin: 0 0 -8px;
+  background-position: 0 0;
+}
+.dw-side:has(.dw-has-bar) + .dw-side-edge {
+  margin: 0 -8px 0 0;
+  background-position: 0 0;
 }
 /* У свёрнутой панели граница стоит у левого края: за неё панель можно вытянуть обратно */
 .dw-side-hidden .dw-side {
@@ -336,7 +367,6 @@
   position: relative;
   flex: 1 1 0;
   min-height: 0;
-  container-type: inline-size;
   /* Прокрутку при смене содержимого ставит сам виджет */
   overflow-anchor: none;
 }
@@ -352,16 +382,16 @@
   font: 13px/1.55 var(--dw-mono);
   color: #1f2328;
 }
-.dw-sheet:not(.dw-unfolded) > .dw-folded > :not(.dv-h) {
+.dw-sheet:not(.dw-unfolded) > .dw-folded > :not(.dv-h, .dw-start) {
   display: none;
 }
 .dw .dv-h {
   position: sticky;
   left: 0;
-  top: calc(var(--dw-index)*31px);
-  bottom: calc((var(--dw-count) - 1 - var(--dw-index))*31px);
+  top: calc(var(--dw-above)*31px);
+  bottom: calc(var(--dw-below)*31px);
   z-index: 4;
-  width: 100cqw;
+  width: var(--dw-width);
   height: 31px;
   padding-right: 12px;
   border-radius: 0;
@@ -399,7 +429,7 @@
   position: sticky;
   left: 0;
   z-index: 2;
-  width: 100cqw;
+  width: var(--dw-width);
   padding: 7px 14px;
   font: 13px/20px var(--dw-sans);
   background: #fdf0ee;
@@ -413,6 +443,10 @@
   display: block;
   width: fit-content;
   margin-top: 4px;
+}
+/* Без черты соседние сообщения сливаются в одно */
+.dw-message + .dw-message, .dw-errors:not(:empty) + .dw-message {
+  border-top: .5px solid rgba(143,29,24,.25);
 }
 /* Сообщения о всей части стоят над панелями и видны всегда */
 .dw-problems {
@@ -432,7 +466,7 @@
 .dw-instead {
   position: sticky;
   left: 0;
-  width: 100cqw;
+  width: var(--dw-width);
   padding: 16px 14px;
 }
 /* Номера при горизонтальной прокрутке остаются, поэтому фон строк непрозрачный, на вид он тот же */
@@ -537,6 +571,7 @@
   line-height: 23px;
   font-weight: 600;
   color: inherit;
+  overflow-wrap: break-word;
 }
 .dw-only-text .dw-code, .dw-only-text .dw-text-edge,
 .dw-only-code .dw-text, .dw-only-code .dw-text-edge, .dw-only-code .dw-more {
@@ -559,8 +594,8 @@
   font-size: 20px;
   line-height: 28px;
 }
-/* Пробный текст, по которому считается высота */
-.dw-text.dw-probe {
+/* Проба, по которой заранее считается высота */
+.dw .dw-probe {
   position: absolute;
   inset: 0 0 auto;
   visibility: hidden;
@@ -571,14 +606,21 @@
   font: 15px/25px var(--dw-sans);
   overflow-wrap: break-word;
 }
-.dw-md > * {
+.dw .dw-md > * {
   margin: 0 0 10px;
 }
-.dw-md > :last-child {
+.dw .dw-md > :last-child {
   margin-bottom: 0;
 }
 .dw-md ul, .dw-md ol {
   padding-left: 22px;
+  list-style: disc;
+}
+.dw-md ol {
+  list-style: decimal;
+}
+.dw-md li ul {
+  list-style: circle;
 }
 .dw-md li {
   margin: 4px 0;
@@ -598,14 +640,14 @@
 .dw-md a {
   color: #185fa5;
 }
-.dw-md h1, .dw-md h2, .dw-md h3, .dw-md h4, .dw-md h5, .dw-md h6, .dw-own > h2 {
+.dw .dw-md :is(h1, h2, h3, h4, h5, h6), .dw .dw-own > h2 {
   margin: 20px 0 5px;
   font-size: 15.5px;
   line-height: 22px;
   font-weight: 600;
   color: inherit;
 }
-.dw-md > :first-child {
+.dw .dw-md > :first-child {
   margin-top: 0;
 }
 .dw-md hr {
@@ -616,6 +658,9 @@
   padding-left: 12px;
   border-left: 2px solid var(--dw-active);
   color: var(--dw-secondary);
+}
+.dw-md blockquote > p {
+  margin: 1em 0;
 }
 .dw code {
   padding: 1px 4px;
@@ -691,7 +736,7 @@
 .dw-own {
   margin-top: 22px;
 }
-.dw-own > h2 {
+.dw .dw-own > h2 {
   margin: 0 0 4px;
 }
 .dw-own-list {
@@ -705,6 +750,10 @@
   padding: 5px 8px;
   border-radius: 5px;
   line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.dw-item.dw-plain {
+  grid-template-columns: minmax(0,1fr);
 }
 .dw-item:hover {
   background: var(--dw-hover);
@@ -734,7 +783,7 @@
 .dw-about {
   overflow-wrap: break-word;
 }
-.dw-item .dw-md > * {
+.dw .dw-item .dw-md > * {
   margin-bottom: 6px;
 }
 

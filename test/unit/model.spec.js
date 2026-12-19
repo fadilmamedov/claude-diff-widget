@@ -178,6 +178,44 @@ test.describe('текст шага под цитатой', () => {
     }
   });
 
+  // У шага есть свой текст, а цитата не находится из-за файла или из-за кода в ней.
+  const TRACES = {
+    'файла для места нет': ['@@ at нет.css\nQ', 'file-missing'],
+    'файл без кода': ['@@ at c.css\nQ', 'no-code'],
+    'путь подходит двум файлам': ['@@ at x.ts\nQ', 'file-ambiguous'],
+    'начало места не найдено, а текст стоит после многоточия': ['@@ at one.ts\n+нет\n...\n+const c = 3;\nQ', 'place-not-found'],
+    'файла для куска нет': ['@@ at one.ts\n const a = 1;\n@@ ref x нет.css\nQ', 'ref-file-missing'],
+    'файл для куска не на этом шаге': ['@@ at one.ts\n const a = 1;\n@@ ref x two.ts\nQ', 'ref-file-not-on-step'],
+    'кусок в файле без кода': ['@@ at c.css\n@@ ref x c.css\nQ', 'ref-not-found'],
+    'путь куска подходит двум файлам': ['@@ at p/x.ts\nx\n@@ at q/x.ts\ny\n@@ ref x x.ts\nQ', 'ref-ambiguous'],
+  };
+  for (const [name, [quote, kind]] of Object.entries(TRACES)) {
+    test(`оставляет след: ${name}`, () => {
+      const files = `${ONE}${TWO}@@ file c.css\n@@ status modified\n@@ file p/x.ts\n@@ 1 @@\nx\n@@ file q/x.ts\n@@ 1 @@\ny\n`;
+      for (const line of ['Здесь поменялись только отступы карточки.', 'Только отступы', 'Only margins changed', '.card {\n  margin: 0;\n\nТолько отступы']) {
+        const { part, problems } = read(`${files}@@ step Ш\nтекст ⟦ф⟧(x)\n${quote.replace('Q', line)}`);
+        expect(problems.map((problem) => problem.kind), line).toContain(kind);
+        const shown = [...part.steps[0].problems, ...part.steps[0].files.flatMap((file) => file.problems)].filter((problem) => !isQuiet(problem));
+        expect(shown.map((problem) => problemMessage(problem).code ?? '').join('\n'), line).toContain(line.split('\n').pop());
+      }
+      const { part } = read(`${files}@@ step Ш\nтекст ⟦ф⟧(x)\n${quote.replace('Q', 'Здесь ⟦отступы⟧(x) карточки')}\n@@ ref x\n const a = 1;`);
+      expect(part.steps[0].text).toBe('текст ⟦ф⟧(x)\n\nЗдесь ⟦отступы⟧(x) карточки');
+    });
+  }
+
+  test('обычная цитата для файла без кода лишнего сообщения не даёт', () => {
+    for (const quote of ['.card {', '+import a from "b";\n+\n+run();', 'import os\nimport sys', '  margin: 0;\n...\n}']) {
+      expect(read(`@@ file c.css\n@@ status modified\n@@ step Ш\nтекст\n@@ at c.css\n${quote}`).part.steps[0].problems, quote).toEqual([]);
+    }
+  });
+
+  test('на слайде текст под куском возвращается, а верная цитата слайд не портит', () => {
+    const slide = (quote) => read(`@@ step Ш\nтекст\n@@ ref x\n${quote}`).part.steps[0];
+    expect(slide('Отправить')).toMatchObject({ slide: true, text: 'текст', problems: [] });
+    expect(slide('save()\nЗдесь о сохранении.')).toMatchObject({ slide: true, text: 'текст\n\nЗдесь о сохранении.' });
+    expect(slide('save()\n\nSee below')).toMatchObject({ slide: false, problems: [{ kind: 'text-in-quote' }] });
+  });
+
   test('если у шага есть свой текст, нужна фраза с именем куска, зато берётся весь хвост', () => {
     expect(step(ref('  stop();\nЗдесь о нём.')).text).toBe('⟦фраза⟧(x)');
     expect(step(ref('  stop();\nЗдесь о нём.\n\nИ о ⟦вызове⟧(X) тоже')).text).toBe('⟦фраза⟧(x)\n\nЗдесь о нём.\n\nИ о ⟦вызове⟧(X) тоже');

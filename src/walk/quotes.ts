@@ -96,7 +96,7 @@ function sourceOf(part: QuoteLine[]): string {
 }
 
 /** Длина знака диффа в строке, как её цитируют: 1 в диффе, 0 в коде как есть. */
-function signLength({ raw, text }: FileLine): number {
+export function signLength({ raw, text }: FileLine): number {
   return raw.length - text.trimEnd().length;
 }
 

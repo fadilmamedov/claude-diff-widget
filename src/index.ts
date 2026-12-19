@@ -36,7 +36,7 @@ function renderBlock(block: HTMLScriptElement): void {
 }
 
 function renderWalk(block: HTMLScriptElement): void {
-  const { part, problems } = readWalk(block.textContent || '');
+  const { part, problems } = readWalk(block.textContent || '', htmlAfter(block));
   if (Object.keys(block.dataset).some((name) => name !== 'rendered')) console.warn('diff-widget: text/x-walk has no attributes, they are ignored');
   // Остальные проблемы видны в самом виджете.
   for (const problem of problems.filter(isQuiet)) {
@@ -44,6 +44,19 @@ function renderWalk(block: HTMLScriptElement): void {
     console.warn(`diff-widget: line ${problem.line}: ${text} ${code}`.trimEnd());
   }
   mountWalk(block, part);
+}
+
+/** HTML страницы от конца блока до следующего блока с шагами: по нему видно, что блок оборвался на `</script>` в тексте. */
+function htmlAfter(block: HTMLScriptElement): string {
+  const blocks = [...document.querySelectorAll('script[type^="text/x-walk"]')];
+  const next = blocks[blocks.indexOf(block) + 1];
+  const range = document.createRange();
+  range.setStartAfter(block);
+  if (next) range.setEndBefore(next);
+  else range.setEnd(document.body, document.body.childNodes.length);
+  const box = document.createElement('div');
+  box.append(range.cloneContents());
+  return box.innerHTML;
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderBlocks);

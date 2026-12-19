@@ -209,3 +209,13 @@ test('части и обычные блоки на одной странице �
   await expect(parts.nth(2).locator('.dw-code .dv-name')).toHaveText('cart.ts');
   expect(errors).toEqual([]);
 });
+
+test('оборванный блок узнаётся по странице после него, соседние блоки на это не влияют', async ({ page }) => {
+  const whole = walk(`${CART}\n@@ step Шаг\nТекст.\n@@ at cart.ts\n+const total = sum(items);`);
+  const cut = whole.replace('Текст.', 'Тег </script> в тексте.');
+  await openWalk(page, 'walk-cut', [whole, cut, '<script type="text/x-code">\nconst a = 1;\n</script>', whole].join('\n'));
+  const parts = page.locator('.dw');
+  await expect(parts).toHaveCount(3);
+  await expect(parts.nth(1).locator('.dw-problems')).toHaveText(/блок оборвался/);
+  await expect(page.locator('.dw-problems')).toHaveCount(1);
+});

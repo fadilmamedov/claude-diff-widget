@@ -1,5 +1,6 @@
 import { escapeHtml } from '../html';
 import { plural } from '../table';
+import { hasCode } from './files';
 import { splitPath } from './names';
 import { problemMessage } from './problems';
 import type { Problem, Status, WalkFile } from './types';
@@ -34,11 +35,6 @@ export function setButton(button: HTMLElement, icon: string, label: string): voi
 
 export function nameOf({ path }: WalkFile): string {
   return splitPath(path).name || path || 'Без пути';
-}
-
-/** Код есть, если в нём есть хотя бы одна строка: под заголовком куска может не оказаться ничего. */
-export function hasCode(file: WalkFile): boolean {
-  return file.lines.length > 0;
 }
 
 /** Значки файла: нет кода, статус. Они одинаковы в панели, в шапке и в итоге. */

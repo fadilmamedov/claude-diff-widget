@@ -52,6 +52,11 @@ export function findFile(files: WalkFile[], path: string): WalkFile[] {
   return exact.length ? exact : files.filter((file) => pathKey(file.path).endsWith(key));
 }
 
+/** Код есть, если в нём есть хотя бы одна строка: под заголовком куска может не оказаться ничего. */
+export function hasCode(file: WalkFile): boolean {
+  return file.lines.length > 0;
+}
+
 /** Нужны ли в части значки статусов. Если объясняется готовый код, в котором ничего не менялось, они не нужны. */
 export function showsStatuses(files: WalkFile[]): boolean {
   // Без диффа и прежнего пути статус не выводится, значит, такой статус назвал агент.

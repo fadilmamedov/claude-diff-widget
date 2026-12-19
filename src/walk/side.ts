@@ -1,5 +1,6 @@
 import { escapeHtml } from '../html';
-import { attributes, buttonHtml, clamp, containWheel, element, filesCount, fileTip, hasCode, iconHtml, nameOf, signsHtml } from './controls';
+import { attributes, buttonHtml, clamp, containWheel, element, filesCount, fileTip, iconHtml, nameOf, signsHtml } from './controls';
+import { hasCode } from './files';
 import { commonFolder, fitFolders, fitName, splitPath, telling } from './names';
 import { treeRows } from './tree';
 import type { Walk, WalkFile } from './types';
@@ -23,8 +24,6 @@ export interface Side {
   el: HTMLElement;
   hidden: boolean;
   draw(): void;
-  /** Нужно после смены высоты: от неё зависит, прокручивается ли список. */
-  arrange(): void;
   /** Отмечает файлы и прокручивает список так, чтобы они были видны. */
   mark(files: WalkFile[]): void;
   toggle(): void;
@@ -87,6 +86,13 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
     else if (bottom > box.bottom) list.scrollTop += bottom - box.bottom + 24;
   }
 
+  /** Обновляет то, что зависит от того, прокручивается ли список. */
+  function update(): void {
+    containWheel(list);
+    list.classList.toggle('dw-scrolls', list.scrollHeight > list.clientHeight);
+  }
+  new ResizeObserver(update).observe(list);
+
   const side: Side = {
     el,
     // В узком чате панель свёрнута, пока её не открыли.
@@ -107,11 +113,7 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
       // Пока панель была скрыта, прокрутить её к отмеченным файлам было нельзя.
       if (!isDrawn) reveal();
       isDrawn = true;
-      side.arrange();
-    },
-    arrange() {
-      containWheel(list);
-      list.classList.toggle('dw-has-bar', list.offsetWidth > list.clientWidth);
+      update();
     },
     mark(current) {
       marked = new Set(current.map((file) => files.indexOf(file)));

@@ -470,12 +470,14 @@ test('недоступная «Назад» не похожа на кнопку,
   await page.locator('[data-act=prev]').click();
   await expect(number(page)).toHaveText('Шаг 1 из 1');
   await next(page);
-  const left = (selector) => page.locator(selector).first().evaluate((el) => {
+  // Меряются сами буквы: ячейка растянута на всю ширину, где бы в ней ни стоял текст.
+  const text = (selector) => page.locator(selector).first().evaluate((el) => {
+    const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
     const range = document.createRange();
-    range.selectNodeContents(el);
-    return Math.round(range.getBoundingClientRect().left);
+    range.selectNodeContents(node);
+    return { left: Math.round(range.getBoundingClientRect().left), color: getComputedStyle(node.parentElement).color };
   });
-  expect(await left('.dw-own .dw-item')).toBe(await left('.dw-own h2'));
+  expect(await text('.dw-own .dw-item')).toEqual(await text('.dw-own h2'));
 });
 
 test('стили хоста для заголовков, списков, таблиц и кода не меняют вид текста', async ({ page }) => {
@@ -513,11 +515,85 @@ test('нижний край идёт за указателем и при дру�
     const send = (type, x, y) => edge.dispatchEvent(new PointerEvent(type, {
       bubbles: true, pointerId: 1, button: type === 'pointermove' ? -1 : 0, clientX: x, clientY: y, screenX: x * 1.25 + 300, screenY: y * 1.25 + 80,
     }));
+    const drag = () => {
+      send('pointerdown', 130, 500);
+      const before = document.querySelector('.dw').offsetHeight;
+      send('pointermove', 130, 504);
+      send('pointermove', 130, 600);
+      edge.dispatchEvent(new PointerEvent('lostpointercapture'));
+      return document.querySelector('.dw').offsetHeight - before;
+    };
+    const straight = drag();
     for (const x of [100, 115, 130]) send('pointermove', x, 500);
-    send('pointerdown', 130, 500);
-    const before = document.querySelector('.dw').offsetHeight;
-    send('pointermove', 130, 600);
-    return document.querySelector('.dw').offsetHeight - before;
+    return [straight, drag()];
   });
-  expect(height).toBe(100);
+  expect(height, 'указатель пришёл сверху и после движения вбок').toEqual([100, 100]);
+});
+
+const THREE = walk(`${['a', 'b', 'c'].map((name) => `@@ file ${name}.ts\n@@ 1 @@\n${lines(60, (i) => `${name}${i}();`)}`).join('\n')}
+@@ step Шаг\nТекст с \`кодом\`.\n${['a', 'b', 'c'].map((name) => `@@ at ${name}.ts\n${name}5();`).join('\n')}
+@@ step Другой\nСлайд.`);
+
+test('сворачивание после прокрутки колесом: шапка на месте, а код под стопкой не сдвигается', async ({ page }) => {
+  await openWalk(page, 'walk-fold-wheel', THREE);
+  const rowTop = (text) => page.locator('.dw-code').evaluate((el, start) => {
+    const row = [...el.querySelectorAll('.dv-r')].find((item) => item.querySelector('.dv-c').textContent.startsWith(start));
+    return Math.round(row.getBoundingClientRect().top - el.getBoundingClientRect().top);
+  }, text);
+  // Перейти к третьему файлу, колесом вернуться ко второму и свернуть его.
+  await page.locator('.dv-path').nth(2).click();
+  await wheel(page, -600);
+  expect(await rowTop('b60')).toBeGreaterThan(62);
+  const before = (await tops(page, '.dv-h'))[1];
+  await page.locator('.dw-fold').nth(1).click();
+  expect((await tops(page, '.dv-h'))[1]).toBe(before);
+
+  // Докрутить колесом до второго и свернуть первый: второй остаётся, где был.
+  await next(page);
+  await page.click('[data-act=prev]');
+  await page.locator('.dw-fold').nth(1).click();
+  await setScroll(page, 0);
+  await wheel(page, 1500);
+  const line = await rowTop('b20');
+  await page.locator('.dw-fold').nth(0).click();
+  expect(Math.abs(await rowTop('b20') - line)).toBeLessThanOrEqual(1);
+});
+
+test('после сворачивания и разворачивания колесо достаётся тому, кому есть что прокручивать', async ({ page }) => {
+  await openWalk(page, 'walk-fold-page', `${THREE}<div style="height:2000px"></div>`);
+  const roll = async (delta = 100) => {
+    const before = await page.evaluate(() => document.scrollingElement.scrollTop);
+    await page.waitForTimeout(200);
+    await page.locator('.dw-code').hover({ position: { x: 300, y: 250 } });
+    await page.mouse.wheel(0, delta);
+    await page.waitForTimeout(200);
+    return (await page.evaluate(() => document.scrollingElement.scrollTop)) - before;
+  };
+  const foldAll = async () => { for (const i of [0, 1, 2]) await page.locator('.dw-fold').nth(i).click(); };
+  await setScroll(page, 0);
+  await foldAll();
+  expect(await roll(), 'всё свёрнуто').toBe(100);
+  await foldAll();
+  await setScroll(page, 1e6);
+  expect(await roll(), 'развёрнутый код у края').toBe(0);
+
+  // Под кодом остался запас высоты. Когда его выкрутили, прокручивать снова нечего.
+  await foldAll();
+  for (let i = 0; i < 6 && await scrollTop(page) > 0; i++) await roll(-1000);
+  expect(await page.locator('.dw-code').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+  await page.evaluate(() => { document.scrollingElement.scrollTop = 0; });
+  expect(await roll(), 'запас под кодом кончился').toBe(100);
+});
+
+test('граница текста не закрывает полосу прокрутки кода, когда он прокручивается вбок', async ({ page }) => {
+  await openWalk(page, 'walk-bar', walk(`@@ file a.ts\n@@ 1 @@\nshort();\n@@ file b.ts\n@@ 1 @@\n${'x'.repeat(400)}\n@@ step Шаг\nТекст.\n@@ at a.ts\nshort();\n@@ step Длинный\nТекст.\n@@ at b.ts\n${'x'.repeat(400)}`));
+  // На сколько граница заходит на код и где видна её линия.
+  const edge = () => page.evaluate(() => {
+    const code = document.querySelector('.dw-code').getBoundingClientRect();
+    const box = document.querySelector('.dw-text-edge').getBoundingClientRect();
+    return { over: Math.round(code.bottom - box.top), height: box.height };
+  });
+  expect(await edge()).toEqual({ over: 4, height: 9 });
+  await next(page);
+  expect(await edge()).toEqual({ over: 0, height: 9 });
 });

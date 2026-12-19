@@ -1,3 +1,4 @@
+import { hasCode } from './files';
 import type { Walk, WalkFile } from './types';
 
 /** Положение прокрутки кода. Строка надёжнее пикселей: после смены ширины или переноса строк она стоит на другой высоте. */
@@ -16,9 +17,6 @@ export interface View {
   /** Пути свёрнутых файлов. */
   folded: Set<string>;
 }
-
-/** С какого места показать открытый файл: с запомненного, с места текущего шага или с начала. */
-export type OpenAt = 'memory' | 'place' | 'start';
 
 interface FileView extends View {
   /** Шаг, на котором файл открывали в последний раз. */
@@ -73,8 +71,11 @@ export class Session {
     if (code) code.left = 0;
   }
 
-  /** Открывает файл в режиме «Файлы». Шаг при этом не меняется. */
-  openFile(file: WalkFile): OpenAt {
+  /**
+   * Открывает файл в режиме «Файлы». Шаг при этом не меняется. Возвращает true, если файл нужно показать
+   * с места текущего шага, иначе показывается запомненное или начало.
+   */
+  openFile(file: WalkFile): boolean {
     const seen = this.fileViews.get(file);
     const view = this.fileView(file);
     const atPlace = this.placeLine(file) !== null && (!seen || seen.step !== this.step);
@@ -83,7 +84,7 @@ export class Session {
     this.file = file;
     this.mode = 'files';
     this.filesStep = this.step;
-    return atPlace ? 'place' : view.code ? 'memory' : 'start';
+    return atPlace;
   }
 
   /** Какой файл открывает кнопка «Файлы»: первый файл нового шага, иначе тот, который смотрели последним. */
@@ -106,6 +107,6 @@ export class Session {
   }
 
   private firstWithCode(): WalkFile | null {
-    return this.walk.files.find((file) => file.lines.length) ?? this.walk.files[0] ?? null;
+    return this.walk.files.find(hasCode) ?? this.walk.files[0] ?? null;
   }
 }

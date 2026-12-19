@@ -2,6 +2,7 @@ import { injectStyles } from '../table';
 import { createCode } from './code';
 import { attributes, clamp, element, iconHtml, messagesHtml, watchSelection } from './controls';
 import { makeDraggable, watchZoom } from './drag';
+import { hasCode } from './files';
 import { createLit } from './lit';
 import { createPane, type Pane } from './pane';
 import { createPopover } from './popover';
@@ -105,7 +106,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
 
     root.classList.toggle('dw-only-text', kind === 'slide');
     // Заметка к файлу без кода стоит на месте кода.
-    root.classList.toggle('dw-only-code', kind === 'files' && !(file.note && file.lines.length));
+    root.classList.toggle('dw-only-code', kind === 'files' && !(file.note && hasCode(file)));
     text.show(kind === 'files' ? noteHtml(file) : kind === 'step' ? stepHtml(step) : step ? slideHtml(step, walk.steps) : summaryHtml(walk), kind === 'slide');
 
     lit.show(kind === 'step' ? step.pieces : new Map());
@@ -131,9 +132,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
   /** Делит место между кодом и текстом. */
   function layout(): void {
     if (!root.matches('.dw-only-text, .dw-only-code')) text.setHeight(clampText(ownerTextHeight ?? autoTextHeight()));
-    code.arrange();
     text.fade();
-    side?.arrange();
   }
 
   /** Раскладывает высоты и ставит прокрутку кода: запомненную, а если владелец код не трогал, вычисленную. */
@@ -178,7 +177,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     const stays = screen() === 'step' && code.panes.length === 1 && pane.file === file && pane.marked.some((row) => code.isSeen(pane, row));
     leave();
     const spot = stays ? code.spot() : null;
-    if (session.openFile(file) !== 'place') {
+    if (!session.openFile(file)) {
       render();
       return;
     }
@@ -342,7 +341,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
       + step.files.reduce((sum, { file, problems }) => sum + codeHeight(file) + messagesHeight(problems), 0);
     const heights = [
       side ? walk.files.length * 24 + 44 : 0,
-      ...walk.files.map((file) => codeHeight(file) + (file.note && file.lines.length ? textHeight(noteHtml(file)) : 0)),
+      ...walk.files.map((file) => codeHeight(file) + (file.note && hasCode(file) ? textHeight(noteHtml(file)) : 0)),
       ...walk.steps.map((step) => (step.slide ? slideHeight(slideHtml(step, walk.steps)) : stepHeight(step))),
       walk.hasSummary ? slideHeight(summaryHtml(walk)) : 0,
     ];

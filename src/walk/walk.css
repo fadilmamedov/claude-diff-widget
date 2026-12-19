@@ -239,14 +239,14 @@
   border-radius: 2px;
   background: rgba(0,0,0,.17);
 }
-/* Постоянная полоса прокрутки лежит у самой границы, поэтому граница отступает и не перехватывает её */
-.dw-code.dw-has-bar + .dw-text-edge {
+/* Полоса прокрутки лежит у самой границы, поэтому граница отступает от неё, а её линия остаётся на месте */
+.dw-code.dw-scrolls + .dw-text-edge {
   margin: 0 0 -8px;
-  background-position: 0 0;
+  background-position: 0 .25px;
 }
-.dw-side:has(.dw-has-bar) + .dw-side-edge {
+.dw-side:has(.dw-scrolls) + .dw-side-edge {
   margin: 0 -8px 0 0;
-  background-position: 0 0;
+  background-position: .25px 0;
 }
 /* У свёрнутой панели граница стоит у левого края: за неё панель можно вытянуть обратно */
 .dw-side-hidden .dw-side {
@@ -758,7 +758,7 @@
 .dw-item:hover {
   background: var(--dw-hover);
 }
-.dw-item > :first-child {
+.dw-item:not(.dw-plain) > :first-child {
   text-align: right;
   color: var(--dw-muted);
   font-variant-numeric: tabular-nums;

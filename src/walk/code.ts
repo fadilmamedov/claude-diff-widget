@@ -5,12 +5,15 @@ import { HEAD } from './sizes';
 import { stackRoom, stacksAt } from './stacks';
 
 /** Часть области кода по вертикали. */
-export interface Window {
+export interface Span {
   from: number;
   to: number;
 }
 
-/** Область кода: панели файлов одна под другой с общей прокруткой. Шапки складываются стопками сверху и снизу. */
+/**
+ * Область кода: панели файлов одна под другой с общей прокруткой. Шапки складываются стопками сверху и снизу.
+ * Всё, что выводится из размеров и прокрутки, область обновляет сама, см. update().
+ */
 export interface Code {
   el: HTMLElement;
   panes: Pane[];
@@ -18,14 +21,14 @@ export interface Code {
   touched: boolean;
   /** notes — сообщения самого шага, они стоят над первым файлом. */
   show(panes: Pane[], notes: string): void;
-  /** Подстраивает стопки шапок под размеры области. Нужно после каждой их смены. */
-  arrange(): void;
   /** Высота всего кода, если развернуть свёрнутые файлы. */
   fullHeight(): number;
+  /** Сколько шапок сейчас прилипает сверху и снизу вместе. */
+  stuckHeads(): number;
   /** Где сейчас виден код файла: между его шапкой и шапкой следующего. */
-  window(pane: Pane): Window;
+  window(pane: Pane): Span;
   /** Где будет виден код файла, когда прокрутка дойдёт до него. */
-  room(pane: Pane): Window;
+  room(pane: Pane): Span;
   /** Видна ли строка, то есть не за краем и не под шапками. */
   isSeen(pane: Pane, row: HTMLElement): boolean;
   scrollTo(top: number, left?: number): void;
@@ -48,8 +51,6 @@ export function createCode(onScroll: () => void): Code {
   const el = element('<div class="dw-code"><div class="dw-sheet"></div></div>');
   const sheet = el.firstElementChild as HTMLElement;
   const notes = element('<div class="dw-notes"></div>');
-  /** Файл, чей код сейчас под верхней стопкой. */
-  let current = 0;
 
   const topOf = (item: HTMLElement) => item.getBoundingClientRect().top - el.getBoundingClientRect().top;
   const stacks = (index: number) => stacksAt(index, code.panes.length, stackRoom(el.clientHeight));
@@ -57,21 +58,40 @@ export function createCode(onScroll: () => void): Code {
   const bring = (pane: Pane, y: number) => code.scrollTo(el.scrollTop + y - code.room(pane).from);
   const bringStart = (pane: Pane) => bring(pane, topOf(pane.start) + HEAD);
 
+  /** Номер файла, чей код сейчас под верхней стопкой. */
+  function currentIndex(): number {
+    let current = 0;
+    code.panes.forEach((pane, index) => {
+      if (topOf(pane.start) <= (stacks(index).above - 1) * HEAD + 1) current = index;
+    });
+    return current;
+  }
+
   /**
    * Раздаёт шапкам места в стопках. Пока помещаются все, места не зависят от прокрутки. Иначе
    * прилипают ближайшие к текущему файлу, а остальные получают место за краем.
    */
   function stick(): void {
-    current = 0;
-    code.panes.forEach((pane, index) => {
-      if (topOf(pane.start) <= (stacks(index).above - 1) * HEAD + 1) current = index;
-    });
+    const current = currentIndex();
     const { above, below } = stacks(current);
     code.panes.forEach(({ el: pane }, index) => {
       const slot = index > current ? stacks(index).above - 1 : above - 1 - (current - index);
       pane.style.setProperty('--dw-above', String(slot));
       pane.style.setProperty('--dw-below', String(below - (index - current)));
     });
+  }
+
+  /**
+   * Обновляет всё, что зависит от размеров и прокрутки. Вызывается здесь же: после каждого изменения
+   * внутри области и перед каждым расчётом, потому что снаружи могли поменяться размеры. За остальным
+   * следит ResizeObserver.
+   */
+  function update(): void {
+    // Шапки и сообщения шириной с видимую часть. Постоянная полоса прокрутки в неё не входит.
+    sheet.style.setProperty('--dw-width', `${el.getBoundingClientRect().width - (el.offsetWidth - el.clientWidth)}px`);
+    stick();
+    el.classList.toggle('dw-scrolls', el.scrollWidth > el.clientWidth);
+    containWheel(el);
   }
 
   const sheetHeight = () => sheet.getBoundingClientRect().height;
@@ -97,21 +117,16 @@ export function createCode(onScroll: () => void): Code {
       sheet.style.paddingBottom = '';
       sheet.classList.toggle('dw-many', panes.length > 1);
       sheet.replaceChildren(notes, ...panes.map((pane) => pane.el));
-    },
-    arrange() {
-      // Шапки и сообщения шириной с видимую часть. Постоянная полоса прокрутки в неё не входит.
-      sheet.style.setProperty('--dw-width', `${el.getBoundingClientRect().width - (el.offsetWidth - el.clientWidth)}px`);
-      stick();
-      // Черта под кодом занимает до пикселя и полосой прокрутки не считается.
-      el.classList.toggle('dw-has-bar', el.offsetHeight - el.clientHeight > 2);
-      containWheel(el);
+      update();
     },
     fullHeight() {
+      update();
       sheet.classList.add('dw-unfolded');
       const height = sheetHeight() - (parseFloat(sheet.style.paddingBottom) || 0);
       sheet.classList.remove('dw-unfolded');
       return Math.ceil(height) + el.offsetHeight - el.clientHeight;
     },
+    stuckHeads: () => Math.min(code.panes.length, stackRoom(el.clientHeight)),
     window(pane) {
       const next = code.panes[code.panes.indexOf(pane) + 1];
       return { from: topOf(pane.head) + HEAD, to: Math.min(el.clientHeight, next ? topOf(next.head) : Infinity) };
@@ -128,9 +143,10 @@ export function createCode(onScroll: () => void): Code {
     scrollTo(top, left = el.scrollLeft) {
       el.scrollTop = top;
       el.scrollLeft = left;
-      stick();
+      update();
     },
     toStart() {
+      update();
       const pane = code.panes.find((other) => other.hasErrors()) ?? code.panes.find(({ marked }) => marked.length);
       if (notes.firstChild || !pane) code.scrollTo(0, 0);
       else if (pane.hasErrors()) {
@@ -165,6 +181,7 @@ export function createCode(onScroll: () => void): Code {
       return { top: el.scrollTop, left: el.scrollLeft, row };
     },
     restore({ top, left, row }) {
+      update();
       scrollWithTail(top);
       const pane = row && code.panes[row.pane];
       const item = pane && !pane.folded && pane.rows[row.row];
@@ -178,6 +195,7 @@ export function createCode(onScroll: () => void): Code {
     },
     fold(pane, folded) {
       const { scrollTop } = el;
+      const current = currentIndex();
       if (folded && code.panes.indexOf(pane) < current) {
         // Файл выше того, который на экране: код под стопкой не должен сдвинуться.
         const { start } = code.panes[current];
@@ -206,14 +224,17 @@ export function createCode(onScroll: () => void): Code {
   document.addEventListener('keydown', ({ target }) => { if (isPressed || el.contains(target as Node)) code.touched = true; }, true);
 
   el.addEventListener('scroll', () => {
-    if (code.panes.length > stackRoom(el.clientHeight)) stick();
-    if (!code.touched || !code.panes.length) return;
+    if (!code.panes.length) return;
     // Высота, добавленная под кодом ради шапки, убирается по мере того, как перестаёт быть нужна.
-    if (sheet.style.paddingBottom) {
+    if (code.touched && sheet.style.paddingBottom) {
       const spare = sheetHeight() - el.clientHeight - el.scrollTop;
       sheet.style.paddingBottom = `${Math.max(0, parseFloat(sheet.style.paddingBottom) - spare)}px`;
     }
-    onScroll();
+    update();
+    if (code.touched) onScroll();
   });
+  const observer = new ResizeObserver(update);
+  observer.observe(el);
+  observer.observe(sheet);
   return code;
 }

@@ -2,7 +2,6 @@ import type { Code } from './code';
 import { clamp, element } from './controls';
 import type { Pane } from './pane';
 import { HEAD, LINE } from './sizes';
-import { stackRoom } from './stacks';
 import type { Piece } from './types';
 
 // Имя подсветки в CSS. Реестр подсветок общий на страницу, но курсор бывает только на одной фразе.
@@ -169,7 +168,7 @@ export function createLit(code: Code, text: HTMLElement, isSelecting: (click: Mo
   function showFar({ up, down, left, right }: Record<'up' | 'down' | 'left' | 'right', number>): void {
     far.textContent = [up && `↑ ${up} выше`, down && `↓ ${down} ниже`, left && `← ${left} левее`, right && `→ ${right} правее`].filter(Boolean).join('   ');
     far.hidden = !far.textContent;
-    const stuck = Math.min(code.panes.length, stackRoom(el.clientHeight));
+    const stuck = code.stuckHeads();
     const isAbove = up && !down && !left && !right;
     far.style.top = `${freeTop(isAbove ? stuck * HEAD + 8 : el.clientHeight - FAR_ROOM - (stuck - 1) * HEAD)}px`;
   }

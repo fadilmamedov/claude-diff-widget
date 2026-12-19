@@ -58,19 +58,19 @@ test('файл шага открывается у места, на том же �
   const s = session();
   s.go(1);
   expect(s.placeLine(a)).toBe(5);
-  expect(s.openFile(a)).toBe('place');
+  expect(s.openFile(a)).toBe(true);
   s.view().code = { ...spot };
-  expect(s.openFile(a)).toBe('memory');
-  expect(s.openFile(b)).toBe('start');
+  expect(s.openFile(a)).toBe(false);
+  expect(s.openFile(b)).toBe(false);
   s.back();
   expect(s.step).toBe(1);
-  expect(s.openFile(a)).toBe('memory');
+  expect(s.openFile(a)).toBe(false);
   s.go(2);
-  expect(s.openFile(a), 'после смены шага снова у места').toBe('place');
+  expect(s.openFile(a), 'после смены шага снова у места').toBe(true);
   expect(s.view().code).toBeNull();
   s.view().code = { ...spot };
   s.go(0);
-  expect(s.openFile(a), 'на шаге без этого файла место не действует').toBe('memory');
+  expect(s.openFile(a), 'на шаге без этого файла место не действует').toBe(false);
 });
 
 test('часть без шагов открыта на первом файле с кодом, без файлов открывать нечего', () => {

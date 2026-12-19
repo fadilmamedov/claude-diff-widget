@@ -1,15 +1,17 @@
 import { escapeHtml } from './html';
 
-/**
- * HTML шапки: путь, разделённый на папку и имя файла (папка обрезается первой),
- * иконка копирования, меню действий и скрытая подсказка с полным путём. Без пути шапки нет.
- */
-export function headerHtml(file: string): string {
-  if (!file) return '';
+/** HTML пути, разделённого на папку и имя файла: если места мало, папка обрезается первой. */
+export function pathHtml(file: string): string {
   const slash = file.lastIndexOf('/') + 1;
   const dir = file.slice(0, slash);
   const name = file.slice(slash);
-  return `<div class="dv-h"><span class="dv-path">${dir ? `<span class="dv-dir">${escapeHtml(dir)}</span>` : ''}<span class="dv-name">${escapeHtml(name)}</span></span>`
+  return `<span class="dv-path">${dir ? `<span class="dv-dir">${escapeHtml(dir)}</span>` : ''}<span class="dv-name">${escapeHtml(name)}</span></span>`;
+}
+
+/** HTML шапки: путь, иконка копирования, меню действий и скрытая подсказка с полным путём. Без пути шапки нет. */
+export function headerHtml(file: string): string {
+  if (!file) return '';
+  return `<div class="dv-h">${pathHtml(file)}`
     + '<i class="ti ti-copy dv-copy" role="button" tabindex="0" title="Скопировать путь" aria-label="Скопировать путь"></i>'
     + '<span class="dv-menu"><i class="ti ti-dots dv-menu-btn" role="button" tabindex="0" title="Действия" aria-label="Действия"></i>'
     + '<span class="dv-menu-list" role="menu">'
@@ -57,8 +59,11 @@ function bindMenu(root: HTMLElement, menu: HTMLElement, code: string): void {
   });
 }
 
-/** Заменяет иконку галочкой или крестиком на полторы секунды. */
-function resultIcon(icon: HTMLElement, normal: string): (ok: boolean) => void {
+/**
+ * Возвращает функцию, которая заменяет иконку галочкой или крестиком на полторы секунды.
+ * normal — класс обычной иконки.
+ */
+export function resultIcon(icon: HTMLElement, normal: string): (ok: boolean) => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const set = (name: string) => {
     icon.classList.remove(normal, 'ti-check', 'ti-x');
@@ -71,8 +76,8 @@ function resultIcon(icon: HTMLElement, normal: string): (ok: boolean) => void {
   };
 }
 
-// Буфер обмена может быть недоступен в iframe, тогда копируется через выделение текста.
-async function copyText(text: string): Promise<boolean> {
+/** Копирует текст и сообщает, удалось ли. Буфер обмена может быть недоступен в iframe, тогда копируется через выделение текста. */
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;

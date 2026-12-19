@@ -1,9 +1,35 @@
 import { extractMarks } from './marks';
-import type { Fragment, Hunk } from './types';
+import type { DiffLine, Fragment, Hunk } from './types';
 
 // Куски и фрагменты, из которых ещё не вырезаны метки `⟦…⟧`.
-type RawHunk = Omit<Hunk, 'lines'> & { lines: { type: '+' | '-' | ' '; text: string }[] };
+type RawDiffLine = Omit<DiffLine, 'marks'>;
+type RawHunk = Omit<Hunk, 'lines'> & { lines: RawDiffLine[] };
 type RawFragment = Omit<Fragment, 'lines'> & { lines: string[] };
+
+/**
+ * Возвращает текст блока таким, каким его задумал агент. Перенос после открывающего
+ * тега не относится к коду. При передаче параметров инструмента \uXXXX превращается
+ * в символ, поэтому агент пишет \\u, а здесь \\u превращается обратно в \u.
+ */
+export function unescapeBlock(text: string): string {
+  return text.replace(/^\n/, '').replace(/\\\\u/g, '\\u');
+}
+
+/** Отделяет знак от строки диффа. Строка без знака считается контекстом: агент мог потерять пробел в начале. */
+export function readDiffLine(raw: string): RawDiffLine {
+  const sign = raw[0];
+  if (sign === '+' || sign === '-') return { type: sign, text: raw.slice(1) };
+  return { type: ' ', text: sign === ' ' ? raw.slice(1) : raw };
+}
+
+/**
+ * Отрезает от самого массива пустые строки в конце, в том числе ту, что остаётся от
+ * переноса перед </script>. Добавленные и удалённые пустые строки диффа остаются.
+ */
+export function dropEmptyEnd(lines: (string | RawDiffLine)[]): void {
+  const isEmpty = (line: string | RawDiffLine) => (typeof line === 'string' ? line === '' : line.type === ' ' && line.text === '');
+  while (lines.length && isEmpty(lines[lines.length - 1])) lines.pop();
+}
 
 /**
  * Разбирает фрагмент `git diff` на куски. Всё до первого заголовка `@@` (строки
@@ -22,15 +48,9 @@ export function parseDiff(diff: string): Hunk[] {
       continue;
     }
     if (!hunk || raw.startsWith('\\')) continue;
-    const mark = raw[0];
-    if (mark === '+' || mark === '-') hunk.lines.push({ type: mark, text: raw.slice(1) });
-    // Строка без префикса тоже считается контекстом: агент мог потерять пробел в начале.
-    else hunk.lines.push({ type: ' ', text: mark === ' ' ? raw.slice(1) : raw });
+    hunk.lines.push(readDiffLine(raw));
   }
-  for (const h of hunks) {
-    // Отрезаются пустые строки в конце куска, в том числе та, что остаётся от переноса перед </script>.
-    while (h.lines.length && h.lines[h.lines.length - 1].type === ' ' && h.lines[h.lines.length - 1].text === '') h.lines.pop();
-  }
+  for (const h of hunks) dropEmptyEnd(h.lines);
   return hunks.map((h) => {
     const lines = extractMarks(h.lines.map((l) => l.text));
     return { ...h, lines: h.lines.map(({ type }, i) => ({ type, ...lines[i] })) };
@@ -57,9 +77,7 @@ export function parseFragments(code: string, start: number): Fragment[] {
     }
     fragment.lines.push(raw);
   }
-  for (const f of fragments) {
-    while (f.lines.length && f.lines[f.lines.length - 1] === '') f.lines.pop();
-  }
+  for (const f of fragments) dropEmptyEnd(f.lines);
   return fragments.map((f) => ({ ...f, lines: extractMarks(f.lines) }));
 }
 

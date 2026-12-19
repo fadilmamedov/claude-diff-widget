@@ -154,3 +154,36 @@ test('метки не меняют подсветку, а линия продо�
   expect(await page.locator('.dv-u').evaluate((el) => el.getClientRects().length)).toBeGreaterThan(1);
   await expect(root.locator('.dv').nth(1)).toHaveScreenshot('underline-wrap.png');
 });
+
+test('подсветка красит код в тех же строках, а не создаёт их заново', async ({ page }) => {
+  await openCase(page, 'same-rows', {
+    html: `<script>
+  window.addedRows = 0;
+  new MutationObserver((records) => {
+    for (const { addedNodes } of records) for (const node of addedNodes) {
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      window.addedRows += node.matches('.dv-r') ? 1 : node.querySelectorAll('.dv-r').length;
+    }
+  }).observe(document.documentElement, { subtree: true, childList: true });
+</script>
+<script type="text/x-code" data-file="a.ts">
+const a = 1;
+
+const b = 2;
+</script>`,
+  });
+  expect(await highlightedBlocks(page)).toEqual([true]);
+  expect(await page.evaluate(() => window.addedRows)).toBe(3);
+});
+
+test('ошибка в одном блоке не мешает остальным', async ({ page }) => {
+  const errors = [];
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await openCase(page, 'broken-block', {
+    html: `<script type="text/x-code" id="broken">const a = 1;</script>
+<script>Object.defineProperty(document.getElementById('broken'), 'textContent', { get() { throw new Error('сломан'); } });</script>
+<script type="text/x-code">const b = 2;</script>`,
+  });
+  expect(await page.locator('.dv-c').allTextContents()).toEqual(['const b = 2;']);
+  expect(errors).toEqual([expect.stringContaining('diff-widget: block skipped')]);
+});

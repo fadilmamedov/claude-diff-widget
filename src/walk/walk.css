@@ -168,7 +168,7 @@
   height: 0;
   visibility: hidden;
 }
-/* Значки опущены на пиксель, иначе они стоят выше середины текста */
+/* Значок опущен на пиксель, иначе он стоит выше середины текста. Стрелки по бокам стоят по центру своих кнопок */
 .dw-number .ti {
   position: relative;
   top: 1px;
@@ -179,7 +179,6 @@
   width: 28px;
   display: grid;
   place-items: center;
-  padding-top: 2px;
   font-size: 16px;
 }
 .dw-arrow.dw-off {

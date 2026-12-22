@@ -28,6 +28,17 @@ const SHOTS = {
   tree: { part: 'delivery', only: '.dw-side', act: async (page) => { await next(page, 2); await page.click('[data-act=tree]'); } },
   summary: { part: 'delivery', act: (page) => next(page, 4) },
   'steps-list': { part: 'delivery', act: async (page) => { await next(page, 1); await page.click('.dw-number'); } },
+  // Текущий шаг с длинным названием и кодом в нём, а под указателем соседний.
+  'steps-list-long': {
+    part: 'long-names',
+    width: 680,
+    hover: true,
+    act: async (page) => {
+      await next(page, 1);
+      await page.click('.dw-number');
+      await page.locator('.dw-popover .dw-item').nth(2).hover();
+    },
+  },
   menu: { part: 'delivery', act: async (page) => { await next(page, 1); await page.click('.dv-menu-btn'); } },
   wrap: {
     part: 'delivery',

@@ -133,38 +133,29 @@
   white-space: nowrap;
   font-weight: 500;
 }
-.dw-modes {
+/* Переход по шагам виден только в режиме шагов, вкладки режимов стоят на месте всегда */
+.dw-stepper {
   flex: none;
   display: flex;
   height: 26px;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--dw-active);
-  color: var(--dw-secondary);
+  margin-right: 2px;
 }
-.dw-mode {
-  display: flex;
-  border-radius: 5px;
-  white-space: nowrap;
+.dw-stepper[hidden] {
+  display: none;
+}
+.dw-number, .dw-arrow {
+  border-radius: 6px;
   cursor: pointer;
 }
-.dw-mode:hover, .dw-mode.dw-on {
-  color: var(--dw-ink);
-}
-.dw-mode.dw-on {
-  background: #fff;
-  box-shadow: 0 0 0 .5px rgba(0,0,0,.18);
-}
-.dw-mode-files {
-  align-items: center;
-  padding: 0 12px;
+.dw-number:hover, .dw-arrow:not(.dw-off):hover {
+  background: rgba(0,0,0,.06);
 }
 .dw-number {
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 0 4px 0 6px;
-  border-radius: 5px;
+  gap: 4px;
+  padding: 0 9px 0 8px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 /* Ширина сразу под самый длинный номер, чтобы кнопки не сдвигались */
@@ -177,26 +168,47 @@
   height: 0;
   visibility: hidden;
 }
+/* Значки опущены на пиксель, иначе они стоят выше середины текста */
 .dw-number .ti {
+  position: relative;
+  top: 1px;
   font-size: 12px;
   color: var(--dw-muted);
 }
 .dw-arrow {
-  width: 26px;
+  width: 28px;
   display: grid;
   place-items: center;
-  border-radius: 5px;
+  padding-top: 2px;
   font-size: 16px;
-}
-.dw-on > .dw-arrow:not(.dw-off):hover, .dw-on > .dw-number:hover {
-  background: var(--dw-active);
 }
 .dw-arrow.dw-off {
   opacity: .25;
   cursor: default;
 }
-.dw-mode:not(.dw-on) .dw-arrow, .dw-mode:not(.dw-on) .dw-number .ti {
-  visibility: hidden;
+.dw-modes {
+  flex: none;
+  display: flex;
+  height: 30px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--dw-active);
+  color: var(--dw-secondary);
+}
+.dw-mode {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dw-mode:hover, .dw-mode.dw-on {
+  color: var(--dw-ink);
+}
+.dw-mode.dw-on {
+  background: #fff;
+  box-shadow: 0 0 0 .5px rgba(0,0,0,.18);
 }
 
 /* Границы: видны тонкие линии, а место под указателем шире. Под указателем линия синеет и тянется */
@@ -801,11 +813,39 @@
   background: #fff;
   box-shadow: 0 0 0 .5px rgba(0,0,0,.16), 0 4px 14px rgba(0,0,0,.12);
 }
-.dw-popover .dw-item {
-  padding: 3px 12px 3px 4px;
-  font-size: 13px;
-  line-height: 20px;
+.dw-popover:has(.dw-item) {
+  padding: 6px;
+  border-radius: 10px;
 }
+/* Строки одного названия стоят теснее, чем соседние шаги, поэтому длинное название читается как один пункт */
+.dw-popover .dw-item {
+  grid-template-columns: 18px minmax(0,1fr) 16px;
+  padding: 7px 10px 7px 4px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+.dw-popover .dw-item + .dw-item {
+  margin-top: 2px;
+}
+.dw .dw-popover .dw-item code {
+  padding: 0;
+  background: none;
+  font-size: .92em;
+  line-height: 1;
+}
+/* Текущий шаг отмечен без фона, чтобы не сливаться с тем, что под указателем */
 .dw-popover .dw-current {
-  background: var(--dw-active);
+  font-weight: 500;
+}
+.dw .dw-popover .dw-current code {
+  font-weight: 600;
+}
+.dw-popover .dw-current > :first-child {
+  color: var(--dw-ink);
+}
+.dw-popover .dw-item .ti {
+  font-size: 14px;
+  line-height: 18px;
 }

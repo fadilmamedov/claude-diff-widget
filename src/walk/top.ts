@@ -4,7 +4,7 @@ import { renderInline } from './markdown';
 import type { Session } from './session';
 import type { Walk } from './types';
 
-/** Верхняя строка: кнопка панели файлов, название части и переключатель режимов. */
+/** Верхняя строка: кнопка панели файлов, название части, переход по шагам и вкладки режимов. */
 export interface Top {
   el: HTMLElement;
   update(session: Session): void;
@@ -15,21 +15,23 @@ export interface Top {
 export function createTop(walk: Walk, hasSide: boolean): Top {
   const count = walk.steps.length;
   const title = escapeHtml(walk.title);
-  const steps = `<div class="dw-mode"${attributes('back')}>${buttonHtml('prev', '', 'chevron-left', 'Назад', 'dw-arrow')}`
-    + `<i role="button" class="dw-number"${attributes('steps')}><span data-longest="Шаг ${count} из ${count}"></span>${iconHtml('chevron-down')}</i>`
+  const stepper = `<div class="dw-stepper">${buttonHtml('prev', '', 'chevron-left', 'Назад', 'dw-arrow')}`
+    + `<i role="button" class="dw-number" title="Все шаги"${attributes('steps')}><span data-longest="Шаг ${count} из ${count}"></span>${iconHtml('chevron-down')}</i>`
     + `${buttonHtml('next', '', 'chevron-right', 'Дальше', 'dw-arrow')}</div>`;
-  const files = walk.files.length ? `<i role="button" class="dw-mode dw-mode-files"${attributes('files')}>Файлы</i>` : '';
+  // Без файлов режим один, и переключать нечего.
+  const modes = walk.files.length ? `<div class="dw-modes"><i role="button" class="dw-mode"${attributes('back')}>Шаги</i>`
+    + `<i role="button" class="dw-mode"${attributes('files')}>Файлы</i></div>` : '';
   const el = element(`<div class="dw-top">${hasSide ? buttonHtml('side', '', 'layout-sidebar', '') : ''}`
-    + `<b class="dw-title" title="${title}">${title}</b>${count ? `<div class="dw-modes">${steps}${files}</div>` : ''}</div>`);
+    + `<b class="dw-title" title="${title}">${title}</b>${count ? stepper + modes : ''}</div>`);
   const find = (selector: string) => el.querySelector<HTMLElement>(selector);
 
   return {
     el,
     update({ step, mode, last }) {
       if (!count) return;
-      find('[data-act=back]')!.classList.toggle('dw-on', mode === 'steps');
+      find('.dw-stepper')!.hidden = mode === 'files';
+      find('[data-act=back]')?.classList.toggle('dw-on', mode === 'steps');
       find('[data-act=files]')?.classList.toggle('dw-on', mode === 'files');
-      find('.dw-number')!.title = mode === 'steps' ? 'Все шаги' : 'Вернуться к шагам';
       find('.dw-number span')!.textContent = step < count ? `Шаг ${step + 1} из ${count}` : 'Итог';
       find('[data-act=prev]')!.classList.toggle('dw-off', step === 0);
       find('[data-act=next]')!.classList.toggle('dw-off', step === last);
@@ -44,7 +46,7 @@ export function createTop(walk: Walk, hasSide: boolean): Top {
 /** Список шагов для всплывающего окна: номера и названия, итог в конце без номера. */
 export function stepsListHtml({ walk, step, last }: Session): string {
   const row = (index: number, number: number | '', title: string) =>
-    `<div class="dw-item${index === step ? ' dw-current' : ''}" role="button"${attributes('go', index)}><span>${number}</span><span>${title}</span></div>`;
+    `<div class="dw-item${index === step ? ' dw-current' : ''}" role="button"${attributes('go', index)}><span>${number}</span><span>${title}</span>${index === step ? iconHtml('check') : ''}</div>`;
   const rows = walk.steps.map(({ title }, i) => row(i, i + 1, stepTitle(title)));
   if (last === walk.steps.length) rows.push(row(last, '', 'Итог'));
   return rows.join('');

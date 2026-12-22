@@ -30,7 +30,7 @@ test('шаг помнит прокрутку и после режима «Фай
 
   await fileRow(page, 'cart.ts').click();
   await expect(page.locator('.dw-in')).toHaveCount(0);
-  await page.locator('.dw-number').dblclick();
+  await page.locator('[data-act=back]').dblclick();
   await expect(number(page)).toHaveText('Шаг 3 из 3');
   await expect(page.locator('.dw-popover')).toBeHidden();
   expect(await scrollTop(page)).toBeCloseTo(top, 0);
@@ -42,10 +42,10 @@ test('кнопка «Файлы» открывает файл нового ша�
   expect(await openedFiles(page)).toEqual(['orders.ts']);
   await fileRow(page, 'prices.ts').click();
   await expect(page.locator('.dw-text')).toHaveText('Цены в копейках.');
-  await page.click('.dw-number');
+  await page.click('[data-act=back]');
   await page.click('[data-act=files]');
   expect(await openedFiles(page)).toEqual(['prices.ts']);
-  await page.click('.dw-number');
+  await page.click('[data-act=back]');
   await next(page);
   await page.click('[data-act=files]');
   expect(await openedFiles(page)).toEqual(['orders.ts']);

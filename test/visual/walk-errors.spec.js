@@ -83,7 +83,7 @@ test('шаги не прочитаны или есть только итог: ф
   for (const [index, message] of [/Шаги не удалось прочитать/, /Текст итога передан, но без шагов/].entries()) {
     const part = page.locator('.dw').nth(index);
     await expect(part.locator('.dw-problems')).toHaveText(message);
-    await expect(part.locator('.dw-modes')).toHaveCount(0);
+    await expect(part.locator('.dw-stepper, .dw-modes')).toHaveCount(0);
     await expect(part.locator('.dw-code .dv-c')).toHaveCount(4);
     await part.locator('.dw-file-row').last().click();
     await expect(part.locator('.dw-instead')).toHaveText('Только отступы.');

@@ -14,19 +14,21 @@ const wheelAndClick = (page, delta, selector) => page.evaluate(([by, button]) =>
   document.querySelector(button).click();
 }, [delta, selector]);
 
-test('кнопки не сдвигаются ни при переходах, ни в режиме «Файлы», где стрелок не видно', async ({ page }) => {
+test('кнопки не сдвигаются при переходах, а в режиме «Файлы» остаются только вкладки', async ({ page }) => {
   await openWalk(page, 'walk-buttons', PART);
   const arrow = page.locator('[data-act=next]');
-  const before = await arrow.boundingBox();
+  const modes = page.locator('.dw-modes');
+  const [before, tabs] = [await arrow.boundingBox(), await modes.boundingBox()];
   await next(page, 3);
   await expect(number(page)).toHaveText('Итог');
   expect(await arrow.boundingBox()).toEqual(before);
   await page.click('[data-act=files]');
-  expect(await arrow.evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden');
-  const [x, y] = [before.x + 10, before.y + 10];
-  await page.mouse.dblclick(x, y);
-  await expect(number(page), 'двойное нажатие на место стрелки только возвращает').toHaveText('Итог');
+  await expect(page.locator('.dw-stepper')).toBeHidden();
+  expect(await modes.boundingBox()).toEqual(tabs);
+  await page.locator('[data-act=back]').dblclick();
+  await expect(number(page), 'двойное нажатие на вкладку только возвращает').toHaveText('Итог');
   expect(await arrow.boundingBox()).toEqual(before);
+  await expect(page.locator('[data-act=back]')).toHaveClass(/dw-on/);
 });
 
 test('без итога «Дальше» на последнем шаге недоступно', async ({ page }) => {
@@ -45,6 +47,7 @@ test('список шагов закрывают выбор, повторное 
   await page.click('.dw-number');
   await expect(popover(page).locator('.dw-item')).toHaveText(['1С чего начинается заказ', '2Один файл', '3Три файла', 'Итог']);
   await expect(popover(page).locator('.dw-current')).toHaveText('2Один файл');
+  await expect(popover(page).locator('.dw-item:has(.ti-check)'), 'галочка только у текущего шага').toHaveText('2Один файл');
   await page.click('.dw-number');
   await expect(popover(page)).toBeHidden();
   await page.click('.dw-number');
@@ -112,7 +115,7 @@ test('файл шага открывается у места, а видимый 
   await fileRow(page, 'orders.ts').click();
   expect((await tops(page, '.dv-r'))[43], 'строки шага уже видны').toBe(before);
 
-  await page.click('.dw-number');
+  await page.click('[data-act=back]');
   await next(page);
   const step = await scrollTop(page);
   await fileRow(page, 'prices.ts').click();
@@ -123,7 +126,7 @@ test('файл шага открывается у места, а видимый 
   expect(await scrollTop(page)).toBe(0);
   await fileRow(page, 'prices.ts').click();
   expect(await scrollTop(page)).toBeCloseTo(own, 0);
-  await page.click('.dw-number');
+  await page.click('[data-act=back]');
   expect(await scrollTop(page), 'шаг остался, каким был').toBeCloseTo(step, 0);
 });
 
@@ -132,8 +135,8 @@ test('файл из итога открывается в режиме «Файл
   await next(page, 3);
   await page.locator('.dw-own .dw-item').click();
   expect(await openedFiles(page)).toEqual(['cart.css']);
-  await expect(page.locator('.dw-mode-files')).toHaveClass(/dw-on/);
-  await page.click('.dw-number');
+  await expect(page.locator('[data-act=files]')).toHaveClass(/dw-on/);
+  await page.click('[data-act=back]');
   await expect(number(page)).toHaveText('Итог');
   await expect(page.locator('.dw-own .dw-item')).toHaveCount(1);
 });
@@ -156,7 +159,7 @@ test('части без файлов и с одним файлом обходя�
     walk('@@ file a.ts'),
   ].join('\n'));
   const [none, one, bare] = [0, 1, 2].map((i) => page.locator('.dw').nth(i));
-  await expect(none.locator('[data-act=files]')).toHaveCount(0);
+  await expect(none.locator('.dw-modes')).toHaveCount(0);
   await none.locator('[data-act=next]').click();
   await expect(none.locator('.dw-number span')).toHaveText('Шаг 2 из 2');
   await expect(one.locator('[data-act=files]')).toHaveCount(1);

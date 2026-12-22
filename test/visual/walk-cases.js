@@ -183,6 +183,21 @@ MAX_ITEMS = 100
 MAX_TOTAL = 500_000
 `),
 
+  'long-names': walk(String.raw`
+@@ part Бесплатная доставка
+@@ file src/cart/config.json
+@@ 1 @@
+{ "freeFrom": 3000, "price": 290 }
+@@ step Порог стал ниже
+Слайд.
+@@ step Пустая корзина ничего не стоит, поэтому ${'`'}deliveryPrice${'`'} сразу возвращает ноль
+Слайд.
+@@ step Сумма считается как прежде
+Слайд.
+@@ summary
+Готово.
+`),
+
   empty: walk(String.raw`
 @@ part 3 из 3. Пустая часть
 `),

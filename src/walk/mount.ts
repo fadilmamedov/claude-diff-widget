@@ -28,8 +28,6 @@ const MIN_TEXT = 60;
 const TEXT_SHARE = 0.42;
 /** Толщина черты между кодом и текстом. */
 const EDGE = 1;
-/** Сколько миллисекунд ждать второго нажатия двойного щелчка. */
-const DOUBLE_CLICK = 500;
 
 /** Вставляет перед anchor часть, которая проводит по коду, и связывает её панели между собой. */
 export function mountWalk(anchor: Element, walk: Walk): void {
@@ -201,20 +199,14 @@ export function mountWalk(anchor: Element, walk: Walk): void {
   // Окно стоит на месте, а кнопка, под которой оно открыто, уезжает вместе с кодом.
   code.el.addEventListener('scroll', () => { if (popover.owner && code.el.contains(popover.owner)) popover.close(); });
 
-  let returnedAt = 0;
   const actions: Record<string, (arg: string, button: HTMLElement) => void> = {
     go: (step) => go(Number(step)),
     prev: () => go(session.step - 1),
     next: () => go(session.step + 1),
     back() {
-      if (session.mode === 'steps') return;
-      returnedAt = performance.now();
-      go(session.step);
+      if (session.mode === 'files') go(session.step);
     },
-    steps(_, button) {
-      if (session.mode === 'files') actions.back('', button);
-      else popover.open(button, stepsListHtml(session), 400);
-    },
+    steps: (_, button) => popover.open(button, stepsListHtml(session), 420),
     files() {
       const file = session.mode === 'steps' && session.fileToOpen();
       if (file) openFile(file);
@@ -258,8 +250,6 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     // Ссылка в заметке и выделение текста не открывают строку списка, в которой они стоят.
     if (button.matches('.dw-own .dw-item') && (target.closest('a') || isSelecting(event))) return;
     const { act = '', arg = '' } = button.dataset;
-    // Второе нажатие двойного щелчка попадает уже на кнопки шагов и не должно ничего делать.
-    if (/^(steps|prev|next)$/.test(act) && event.detail > 1 && performance.now() - returnedAt < DOUBLE_CLICK) return;
     actions[act]?.(arg, button);
   });
 

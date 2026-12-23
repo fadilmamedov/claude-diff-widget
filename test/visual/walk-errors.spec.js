@@ -67,12 +67,12 @@ test('файл назван дважды, в нём есть и изменени
   await expect(messages(page)).toHaveText([/часть как есть/, /передан дважды/]);
 });
 
-test('статус не назван и не выводится: значок «?» с подсказкой', async ({ page }) => {
+test('статус не назван и не выводится: иконка с вопросом и подсказка', async ({ page }) => {
   await openWalk(page, 'walk-unknown', walk(`${CART}\n@@ file a.ts\n@@ 1 @@\na();`));
-  await expect(fileRow(page, 'a.ts').locator('.dw-unknown')).toHaveText('?');
+  await expect(fileRow(page, 'a.ts').locator('.dw-unknown')).toHaveClass(/ti-file-unknown/);
   await expect(fileRow(page, 'a.ts')).toHaveAttribute('title', /Статус не указан/);
   await fileRow(page, 'a.ts').click();
-  await expect(page.locator('.dw-code .dw-unknown')).toHaveText('?');
+  await expect(page.locator('.dw-code .dw-unknown')).toHaveClass(/ti-file-unknown/);
 });
 
 test('шаги не прочитаны или есть только итог: файлы показаны, как в части без шагов', async ({ page }) => {

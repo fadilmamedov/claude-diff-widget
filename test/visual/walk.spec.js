@@ -225,9 +225,9 @@ test('границы тянутся до своих пределов, двойн
   await drag(page, '.dw-bottom-edge', 0, 1100);
   expect(await height()).toBe(1400);
 
-  await drag(page, '.dw-side-edge', 400, 0);
-  expect(await sideWidth()).toBe(400);
-  await drag(page, '.dw-side-edge', -100, 0);
+  await drag(page, '.dw-side-edge', 1000, 0);
+  expect(await sideWidth(), 'коду остаётся 320px').toBe(1298 - 320);
+  await drag(page, '.dw-side-edge', 300 - 978, 0);
   await drag(page, '.dw-side-edge', -280, 0);
   await expect(page.locator('.dw-side')).toBeHidden();
   await page.click('[data-act=side]');

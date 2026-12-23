@@ -178,6 +178,41 @@ test('в дереве отмеченный файл виден и в свёрн�
   await expect(page.locator('.dw-file-row'), 'в списке все файлы').toHaveCount(30);
 });
 
+test('свёрнутая папка показывает число файлов, а под указателем темнеет ветка своей папки', async ({ page }) => {
+  const files = ['src/ui/a.ts', 'src/ui/b.ts', 'src/api/c.ts', 'src/d.ts', 'e.ts'].map((path) => `@@ file ${path}\n@@ 1 @@\nx();`).join('\n');
+  await openWalk(page, 'walk-branches', walk(files));
+  await page.click('[data-act=tree]');
+  const folder = (name) => page.locator('.dw-folder-row', { hasText: name });
+  const dark = () => page.locator('.dw-lit-branch').evaluateAll((all) => [...new Set(all.map((el) => el.dataset.key))]);
+  await fileRow(page, 'a.ts').hover();
+  expect(await dark()).toEqual(['src/ui']);
+  await folder('src').hover();
+  expect(await dark(), 'у открытой папки её собственная').toEqual(['src']);
+  await folder('ui').click();
+  await expect.poll(dark, { message: 'у свёрнутой внешняя', timeout: 5000 }).toEqual(['src']);
+  await expect(folder('ui').locator('.dw-count')).toHaveText('2');
+  await expect(folder('ui').locator('.ti-folder')).toBeVisible();
+  await expect(folder('api').locator('.dw-count')).toHaveCount(0);
+  await page.locator('.dw-code').hover();
+  expect(await dark()).toEqual([]);
+});
+
+test('иконка статуса одна и та же в панели, над кодом и в итоге, а без статусов у файлов панели иконка простая', async ({ page }) => {
+  await openWalk(page, 'walk-status-icons', [
+    walk(`@@ file a.ts\n@@ status added\n@@ note Без кода.\n${CART}\n@@ step Шаг\nТекст.\n@@ at cart.ts\n+const total = sum(items);\n@@ summary\nВсё.`),
+    walk('@@ file a.ts\n@@ 1 @@\na();\n@@ file b.ts\n@@ 1 @@\nb();'),
+  ].join('\n'));
+  const [part, bare] = [0, 1].map((i) => page.locator('.dw').nth(i));
+  const added = /ti-file-plus/;
+  await expect(part.locator('.dw-file-row .dw-status').first()).toHaveClass(added);
+  await expect(part.locator('.dw-code .dw-status')).toHaveClass(/ti-file-diff/);
+  await expect(part.locator('.dw-code .dv-h > .dw-status + .dv-path'), 'стоит перед путём').toHaveCount(1);
+  await part.locator('[data-act=next]').click();
+  await expect(part.locator('.dw-item .dw-status')).toHaveClass(added);
+  await expect(bare.locator('.dw-file-row .ti-file')).toHaveCount(2);
+  await expect(bare.locator('.dw-code .dw-status')).toHaveCount(0);
+});
+
 test('меню и кнопка у пути копируют из своего файла', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openWalk(page, 'walk-copy', PART);

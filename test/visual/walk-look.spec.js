@@ -26,6 +26,18 @@ const SHOTS = {
   'file-note': { part: 'delivery', act: (page) => openFile(page, 0) },
   'file-no-code': { part: 'delivery', act: (page) => openFile(page, 5) },
   tree: { part: 'delivery', only: '.dw-side', act: async (page) => { await next(page, 2); await page.click('[data-act=tree]'); } },
+  // Свёрнутая папка с числом файлов, под указателем сосед выбранного файла, ветка их папки темнее.
+  'tree-hover': {
+    part: 'delivery',
+    only: '.dw-side',
+    hover: true,
+    act: async (page) => {
+      await next(page, 1);
+      await page.click('[data-act=tree]');
+      await page.locator('.dw-folder-row', { hasText: 'ui' }).click();
+      await page.locator('.dw-file-row', { hasText: 'coupon.ts' }).hover();
+    },
+  },
   summary: { part: 'delivery', act: (page) => next(page, 4) },
   'steps-list': { part: 'delivery', act: async (page) => { await next(page, 1); await page.click('.dw-number'); } },
   // Текущий шаг с длинным названием и кодом в нём, а под указателем соседний.

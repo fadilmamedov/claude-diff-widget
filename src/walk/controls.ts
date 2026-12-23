@@ -8,7 +8,7 @@ import type { Problem, Status, WalkFile } from './types';
 // Кусочки HTML, общие для частей виджета. Нажатия ловит один обработчик на корне части:
 // data-act называет действие, data-arg — к чему оно относится.
 
-const LETTERS: Record<Status, string> = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R', unchanged: '=' };
+const ICONS: Record<Status, string> = { added: 'file-plus', modified: 'file-diff', deleted: 'file-minus', renamed: 'file-arrow-right', unchanged: 'file' };
 const WORDS: Record<Status, string> = { added: 'Добавлен', modified: 'Изменён', deleted: 'Удалён', renamed: 'Переименован', unchanged: 'Не менялся' };
 
 const NO_CODE = 'Код не передан';
@@ -37,18 +37,16 @@ export function nameOf({ path }: WalkFile): string {
   return splitPath(path).name || path || 'Без пути';
 }
 
-/** Значки файла: нет кода, статус. Они одинаковы в панели, в шапке и в итоге. */
-export function signsHtml(file: WalkFile, showStatuses: boolean): string {
-  return noCodeHtml(file) + statusHtml(file, showStatuses);
-}
-
+/** Значок файла, код которого не передан. Он, как и иконка статуса, одинаков в панели, в шапке и в итоге. */
 export function noCodeHtml(file: WalkFile): string {
   return hasCode(file) ? '' : `<span class="dw-sign ti ti-code-off" title="${NO_CODE}"></span>`;
 }
 
+/** Иконка статуса, она стоит перед именем файла. */
 export function statusHtml(file: WalkFile, showStatuses: boolean): string {
   if (!showStatuses) return '';
-  return `<span class="dw-sign dw-${file.status ?? 'unknown'}" title="${escapeHtml(statusWords(file))}">${file.status ? LETTERS[file.status] : '?'}</span>`;
+  const { status } = file;
+  return `<span class="dw-sign dw-status dw-${status ?? 'unknown'} ti ti-${status ? ICONS[status] : 'file-unknown'}" role="img" title="${escapeHtml(statusWords(file))}"></span>`;
 }
 
 function statusWords({ status, was }: WalkFile): string {

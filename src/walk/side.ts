@@ -1,23 +1,27 @@
 import { escapeHtml } from '../html';
-import { attributes, buttonHtml, clamp, containWheel, element, filesCount, fileTip, iconHtml, nameOf, signsHtml } from './controls';
+import { attributes, buttonHtml, clamp, containWheel, element, filesCount, fileTip, iconHtml, nameOf, noCodeHtml, statusHtml } from './controls';
 import { hasCode } from './files';
 import { commonFolder, fitFolders, fitName, splitPath, telling } from './names';
 import { treeRows } from './tree';
-import type { Walk, WalkFile } from './types';
+import type { Branch, Measure, TreeRow, Walk, WalkFile } from './types';
 
-// Размеры из стилей: поля списка и строки, один значок, стрелка папки, отступ уровня дерева,
-// промежуток между именем и папкой и размер её шрифта.
-const PADDING = 28;
+/** Высота строки из стилей. */
+export const ROW = 30;
+// Остальные размеры из стилей: поля списка и строки, иконка перед именем с промежутком, значок справа, отступ
+// уровня дерева, промежуток между именем и тем, что стоит после него, мелкий шрифт и толщина имени папки.
+const PADDING = 26;
+const ICON = 25;
 const SIGN = 18;
-const CHEVRON = 14;
-const INDENT = 10;
-const FOLDER_GAP = 7;
-const FOLDER_SIZE = 12;
+const INDENT = 20;
+const GAP = 7;
+const SMALL = 12;
+const BOLD = 600;
 
 // Если увести границу левее, панель сворачивается.
 const HIDE_AT = 110;
 const MIN_WIDTH = 170;
-const MAX_WIDTH = 400;
+/** Сколько всегда остаётся коду и тексту. */
+const MIN_COLUMN = 320;
 
 /** Панель файлов: список в порядке агента или дерево папок. */
 export interface Side {
@@ -29,7 +33,7 @@ export interface Side {
   toggle(): void;
   /** Начинает менять ширину и возвращает функцию, которая получает сдвиг границы. У левого края панель сворачивается. */
   resize(): (dx: number) => void;
-  /** Ширина, в которую имена помещаются целиком, а у дерева наибольшая. */
+  /** Ширина, в которую имена видимых строк помещаются целиком. */
   fitWidth(): void;
   toggleTree(): void;
   toggleFolder(key: string): void;
@@ -43,7 +47,7 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
   const common = commonFolder(paths).join('/');
   const folderCounts = telling(paths);
   const measure = textMeasure(main);
-  const maxWidth = () => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, main.clientWidth * 0.45));
+  const maxWidth = () => Math.max(MIN_WIDTH, main.clientWidth - MIN_COLUMN);
   const closed = new Set<string>();
   let marked = new Set<number>();
   let tree = false;
@@ -52,29 +56,63 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
   let width: number | null = null;
   let hidden: boolean | null = null;
 
-  const signsWidth = (file: WalkFile) => (showStatuses ? SIGN : 0) + (hasCode(file) ? 0 : SIGN);
+  const boldMeasure = (text: string) => measure(text, 13, BOLD);
+  const signWidth = (file: WalkFile) => (hasCode(file) ? 0 : SIGN);
+  const countWidth = (row: TreeRow) => (row.kind === 'folder' && row.closed ? measure(String(row.count), SMALL) + GAP : 0);
   /** Папка, которая отличает файл от тёзок. Пустая, если имя и так единственное. */
   const folderOf = (index: number) =>
     splitPath(paths[index]).folders.slice(folderCounts[index] ? -folderCounts[index] : Infinity).join('/');
-  const folderWidth = (folder: string) => (folder ? measure(folder, FOLDER_SIZE) + FOLDER_GAP : 0);
+  const folderWidth = (folder: string) => (folder ? measure(folder, SMALL) + GAP : 0);
 
-  function fileRow(index: number, depth: number): string {
-    const file = files[index];
-    const room = list.clientWidth - PADDING - depth * INDENT - signsWidth(file);
+  /** Строки, которые сейчас видны в списке или в дереве. */
+  const visibleRows = (): TreeRow[] => (tree ? treeRows(paths, closed, marked) : paths.map((_, index) => ({ kind: 'file', index, branches: [] })));
+
+  /** Место под имя и всё, что стоит после него. */
+  const roomOf = ({ branches }: TreeRow) => list.clientWidth - PADDING - ICON - branches.length * INDENT;
+
+  /** Начало строки: отступ и ветки. from — папка, чья ветка темнеет под указателем. */
+  function rowStart(cls: string, action: string, branches: Branch[], from: string, title: string): string {
+    const depth = branches.length;
+    const lines = branches.map(({ key, last }, i) => {
+      const own = i === depth - 1;
+      // Под последней строкой папки её ветка уже кончилась.
+      if (last && !own) return '';
+      return `<span class="dw-branch${own ? ' dw-own-branch' : ''}${last ? ' dw-last' : ''}" data-key="${escapeHtml(key)}" style="left:${16.5 + i * INDENT}px"></span>`;
+    }).join('');
+    return `<div class="${cls}"${action} data-from="${escapeHtml(from)}" title="${escapeHtml(title)}"`
+      + ` style="padding-left:${8 + depth * INDENT}px;--dw-plate:${depth ? depth * INDENT + 3 : 0}px">${lines}`;
+  }
+
+  function rowHtml(row: TreeRow): string {
+    const { branches } = row;
+    const outer = branches.at(-1)?.key ?? '';
+    if (row.kind === 'folder') {
+      const text = fitFolders(row.folders, roomOf(row) - countWidth(row), boldMeasure);
+      return rowStart('dw-folder-row', attributes('folder', row.key), branches, row.closed ? outer : row.key, row.key)
+        + `${iconHtml(row.closed ? 'folder' : 'folder-open')}<span class="dw-folder-name">${escapeHtml(text)}</span>`
+        + `${row.closed ? `<span class="dw-space"></span><span class="dw-count">${row.count}</span>` : ''}</div>`;
+    }
+    const file = files[row.index];
+    const room = roomOf(row) - signWidth(file);
     const name = nameOf(file);
-    let folder = tree ? '' : folderOf(index);
-    if (folder) folder = fitName(folder, Math.max(room * 0.4, room - measure(name) - FOLDER_GAP), measure, FOLDER_SIZE);
-    const cls = `dw-file-row${marked.has(index) ? ' dw-on' : ''}${hasCode(file) ? '' : ' dw-no-code'}${showStatuses && file.status === 'deleted' ? ' dw-gone' : ''}`;
-    return `<div class="${cls}"${attributes('file', index)} title="${escapeHtml(fileTip(file, showStatuses))}" style="padding-left:${8 + depth * INDENT}px">`
+    let folder = tree ? '' : folderOf(row.index);
+    if (folder) folder = fitName(folder, Math.max(room * 0.4, room - measure(name) - GAP), measure, SMALL);
+    const cls = `dw-file-row${marked.has(row.index) ? ' dw-on' : ''}${hasCode(file) ? '' : ' dw-no-code'}${showStatuses && file.status === 'deleted' ? ' dw-gone' : ''}`;
+    return rowStart(cls, attributes('file', row.index), branches, outer, fileTip(file, showStatuses))
+      // Без статусов у всех файлов одна и та же иконка: по ней файлы отличаются от папок.
+      + `${statusHtml(file, showStatuses) || '<span class="dw-sign dw-status ti ti-file"></span>'}`
       + `<span class="dw-file-name">${escapeHtml(fitName(name, room - folderWidth(folder), measure))}</span>${folder && `<span class="dw-folder">${escapeHtml(folder)}</span>`}`
-      + `<span class="dw-space"></span>${signsHtml(file, showStatuses)}</div>`;
+      + `<span class="dw-space"></span>${noCodeHtml(file)}</div>`;
   }
 
-  function folderRow(key: string, folders: string[], depth: number, isClosed: boolean): string {
-    const text = fitFolders(folders, list.clientWidth - PADDING - CHEVRON - depth * INDENT, measure);
-    return `<div class="dw-folder-row"${attributes('folder', key)} title="${escapeHtml(key)}" style="padding-left:${8 + depth * INDENT}px">`
-      + `${iconHtml(isClosed ? 'chevron-right' : 'chevron-down')}${escapeHtml(text)}</div>`;
+  /** Делает темнее ветку папки, в которой лежит строка под указателем, а у открытой папки её собственную. */
+  function lightBranch(row: HTMLElement | null): void {
+    const from = row?.dataset.from;
+    for (const branch of list.querySelectorAll<HTMLElement>('.dw-branch')) branch.classList.toggle('dw-lit-branch', !!from && branch.dataset.key === from);
   }
+  // Когда строки нарисованы заново под неподвижным указателем, браузер сам сообщает о новой строке под ним.
+  list.addEventListener('mouseover', ({ target }) => lightBranch((target as HTMLElement).closest<HTMLElement>('[data-from]')));
+  list.addEventListener('mouseleave', () => lightBranch(null));
 
   function reveal(): void {
     const on = list.querySelectorAll('.dw-on');
@@ -82,8 +120,8 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
     const box = list.getBoundingClientRect();
     const top = on[0].getBoundingClientRect().top;
     const bottom = on[on.length - 1].getBoundingClientRect().bottom;
-    if (top < box.top) list.scrollTop -= box.top - top + 24;
-    else if (bottom > box.bottom) list.scrollTop += bottom - box.bottom + 24;
+    if (top < box.top) list.scrollTop -= box.top - top + ROW;
+    else if (bottom > box.bottom) list.scrollTop += bottom - box.bottom + ROW;
   }
 
   /** Обновляет то, что зависит от того, прокручивается ли список. */
@@ -106,9 +144,7 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
       head.innerHTML = `<b>${filesCount(files.length)}${common ? ` в ${escapeHtml(common)}` : ''}</b>`
         + buttonHtml('tree', '', tree ? 'list' : 'folder', tree ? 'Показать списком' : 'Показать по папкам');
       const { scrollTop } = list;
-      list.innerHTML = (tree ? treeRows(paths, closed, marked) : paths.map((_, index) => ({ kind: 'file' as const, index, depth: 0 })))
-        .map((row) => (row.kind === 'file' ? fileRow(row.index, row.depth) : folderRow(row.key, row.folders, row.depth, row.closed)))
-        .join('');
+      list.innerHTML = visibleRows().map(rowHtml).join('');
       list.scrollTop = scrollTop;
       // Пока панель была скрыта, прокрутить её к отмеченным файлам было нельзя.
       if (!isDrawn) reveal();
@@ -132,8 +168,10 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
       };
     },
     fitWidth() {
-      const widest = Math.max(...files.map((file, index) => measure(nameOf(file)) + folderWidth(folderOf(index)) + signsWidth(file)));
-      width = tree ? MAX_WIDTH : clamp(widest + PADDING, MIN_WIDTH, MAX_WIDTH);
+      const widest = Math.max(...visibleRows().map((row) => row.branches.length * INDENT + (row.kind === 'folder'
+        ? boldMeasure(row.folders.join('/')) + countWidth(row)
+        : measure(nameOf(files[row.index])) + (tree ? 0 : folderWidth(folderOf(row.index))) + signWidth(files[row.index]))));
+      width = Math.max(MIN_WIDTH, widest + PADDING + ICON);
     },
     toggleTree() {
       tree = !tree;
@@ -149,12 +187,12 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
 }
 
 /** Ширина текста шрифтом элемента. Канвас не трогает страницу, поэтому сокращать имена можно сколько угодно раз. */
-function textMeasure(el: HTMLElement): (text: string, size?: number) => number {
+function textMeasure(el: HTMLElement): Measure {
   const context = document.createElement('canvas').getContext('2d')!;
   let family: string | undefined;
-  return (text, size = 13) => {
+  return (text, size = 13, weight = 400) => {
     family ??= getComputedStyle(el).fontFamily;
-    context.font = `${size}px ${family}`;
+    context.font = `${weight} ${size}px ${family}`;
     return Math.ceil(context.measureText(text).width) + 1;
   };
 }

@@ -1,5 +1,5 @@
 import { sharedFolders, splitPath } from './names';
-import type { TreeRow } from './types';
+import type { Branch, TreeRow } from './types';
 
 // Порядок по алфавиту с учётом чисел: `step2` стоит раньше `step10`.
 const { compare } = new Intl.Collator('en', { numeric: true });
@@ -17,11 +17,11 @@ interface TreeFile {
  */
 export function treeRows(paths: string[], closed: Set<string>, marked: Set<number>): TreeRow[] {
   const files = paths.map((path, index) => ({ index, ...splitPath(path) }));
-  return folderRows(files, sharedFolders(files.map(({ folders }) => folders)), 0, closed, marked);
+  return folderRows(files, sharedFolders(files.map(({ folders }) => folders)), null, closed, marked);
 }
 
-/** Строки внутри папки parent; files — все файлы в ней и глубже. */
-function folderRows(files: TreeFile[], parent: string[], depth: number, closed: Set<string>, marked: Set<number>): TreeRow[] {
+/** Строки внутри папки parent; files — все файлы в ней и глубже. outer — ветки, на которых стоит она сама, а у начала дерева их нет. */
+function folderRows(files: TreeFile[], parent: string[], outer: Branch[] | null, closed: Set<string>, marked: Set<number>): TreeRow[] {
   const here: TreeFile[] = [];
   const inside = new Map<string, TreeFile[]>();
   for (const file of files) {
@@ -34,19 +34,27 @@ function folderRows(files: TreeFile[], parent: string[], depth: number, closed: 
     if (same) same.push(file);
     else inside.set(folder, [file]);
   }
+  const folders = [...inside].sort(([a], [b]) => compare(a, b));
+  here.sort((a, b) => compare(a.name, b.name));
 
+  /** Ветки строки, которая стоит в этой папке. */
+  const branchesOf = (last: boolean): Branch[] => (outer ? [...outer, { key: parent.join('/'), last }] : []);
   const rows: TreeRow[] = [];
-  for (const [, own] of [...inside].sort(([a], [b]) => compare(a, b))) {
+  folders.forEach(([, own], i) => {
     // Общая папка этих файлов и есть цепочка без развилок: она кончается там, где есть файл или пути расходятся.
     const path = sharedFolders(own.map(({ folders }) => folders));
     const key = path.join('/');
     const isClosed = closed.has(key);
-    rows.push({ kind: 'folder', key, folders: path.slice(parent.length), depth, closed: isClosed });
-    for (const row of folderRows(own, path, depth + 1, closed, marked)) {
-      if (!isClosed) rows.push(row);
-      else if (row.kind === 'file' && marked.has(row.index)) rows.push({ ...row, depth: depth + 1 });
+    const branches = branchesOf(i === folders.length - 1 && !here.length);
+    rows.push({ kind: 'folder', key, folders: path.slice(parent.length), count: own.length, closed: isClosed, branches });
+    const inner = folderRows(own, path, branches, closed, marked);
+    if (!isClosed) {
+      rows.push(...inner);
+      return;
     }
-  }
-  here.sort((a, b) => compare(a.name, b.name));
-  return [...rows, ...here.map(({ index }): TreeRow => ({ kind: 'file', index, depth }))];
+    const seen = inner.flatMap((row) => (row.kind === 'file' && marked.has(row.index) ? row.index : []));
+    seen.forEach((index, n) => rows.push({ kind: 'file', index, branches: [...branches, { key, last: n === seen.length - 1 }] }));
+  });
+  here.forEach(({ index }, i) => rows.push({ kind: 'file', index, branches: branchesOf(i === here.length - 1) }));
+  return rows;
 }

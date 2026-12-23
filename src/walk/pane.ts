@@ -2,7 +2,7 @@ import { copyText, pathHtml, resultIcon } from '../header';
 import { colorize, langFromPath } from '../highlight';
 import { codeToCopy } from '../rows';
 import { drawTable, tableColumns } from '../table';
-import { attributes, buttonHtml, element, messagesHtml, setButton, signsHtml } from './controls';
+import { attributes, buttonHtml, element, messagesHtml, noCodeHtml, setButton, statusHtml } from './controls';
 import { paintFences } from './fences';
 import { hasCode } from './files';
 import { fileTable } from './filetable';
@@ -49,7 +49,7 @@ export interface Pane {
 export function createPane(file: WalkFile | null, path: string, showStatuses: boolean, onPaint: () => void): Pane {
   const code = file && hasCode(file) ? drawCode(file, onPaint) : null;
   const el = element(`<div class="dw-file"><div class="dw-start"></div><div class="dv-h"><i role="button" class="dw-button dw-fold ti ti-chevron-down"${attributes('fold')}></i>`
-    + `${pathHtml(path || 'Без пути')}${buttonHtml('path', '', 'copy', 'Скопировать путь', 'dv-copy')}${file ? signsHtml(file, showStatuses) : ''}`
+    + `${file ? statusHtml(file, showStatuses) : ''}${pathHtml(path || 'Без пути')}${buttonHtml('path', '', 'copy', 'Скопировать путь', 'dv-copy')}${file ? noCodeHtml(file) : ''}`
     + `${code ? buttonHtml('menu', '', 'dots', 'Действия', 'dv-menu-btn') : ''}</div><div class="dw-errors"></div></div>`);
   const head = el.querySelector<HTMLElement>('.dv-h')!;
   const pathEl = head.querySelector<HTMLElement>('.dv-path')!;

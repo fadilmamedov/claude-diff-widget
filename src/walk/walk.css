@@ -86,32 +86,33 @@
   scrollbar-width: thin;
 }
 
-/* Значки файла: одни и те же в панели, в шапке файла и в итоге */
-.dw-sign {
+/* Значки файла, одни и те же в панели, в шапке файла и в итоге: статус перед именем и «нет кода» после него */
+.dw-sign.ti {
   flex: none;
   width: 14px;
   text-align: center;
-  font: 500 12px/20px var(--dw-sans);
+  font-size: 14px;
+  line-height: 20px;
   color: var(--dw-muted);
 }
-.dw-sign.dw-added {
+.dw-status.ti {
+  width: 18px;
+  font-size: 16px;
+}
+.dw-status.dw-added {
   color: #1a7f37;
 }
-.dw-sign.dw-deleted {
+.dw-status.dw-deleted {
   color: #c0392f;
 }
-.dw-sign.dw-modified {
+.dw-status.dw-modified {
   color: #946200;
 }
-.dw-sign.dw-renamed {
+.dw-status.dw-renamed {
   color: #185fa5;
 }
-.dw-sign.dw-unknown {
+.dw-status.dw-unknown {
   color: #b35900;
-}
-.dw-sign.ti {
-  font-size: 14px;
-  font-family: tabler-icons!important;
 }
 
 /* Верхняя строка. Справа место под кнопку приложения */
@@ -291,12 +292,14 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* Чуть плотнее, чем в остальном виджете: мелкие имена так легче читать */
+  -webkit-font-smoothing: auto;
 }
 .dw-side-head {
   flex: none;
   display: flex;
   align-items: center;
-  height: 31px;
+  height: 34px;
   padding: 0 8px 0 14px;
   font-size: 12px;
   color: var(--dw-secondary);
@@ -311,42 +314,55 @@
 }
 .dw-list {
   flex: 1;
-  padding: 1px 6px 12px;
+  padding: 0 6px 12px;
 }
 .dw-file-row, .dw-folder-row {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
-  height: 24px;
-  padding-right: 5px;
-  border-radius: 5px;
+  height: 30px;
+  padding-right: 6px;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
 }
-.dw-file-row:hover, .dw-folder-row:hover {
+/* Плашка ниже строки, чтобы соседние не слипались, а нажать можно было и между ними */
+.dw-file-row::before, .dw-folder-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px 0 1px var(--dw-plate);
+  border-radius: 7px;
+}
+.dw-file-row:hover::before, .dw-folder-row:hover::before {
   background: var(--dw-hover);
 }
-.dw-file-row.dw-on {
-  background: var(--dw-active);
+.dw-file-row.dw-on::before {
+  background: #eaf2fd;
+  box-shadow: inset 0 0 0 1px #a9c6ee;
 }
-/* Отмеченные файлы, стоящие подряд, лежат на одной плашке */
-.dw-file-row.dw-on + .dw-file-row.dw-on {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
+.dw-file-row .dw-status, .dw-folder-row .ti {
+  width: 18px;
+  margin-right: 7px;
+  font-size: 18px;
 }
-.dw-file-row.dw-on:has(+ .dw-file-row.dw-on) {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
+.dw-folder-row .ti {
+  flex: none;
+  color: var(--dw-secondary);
 }
-.dw-no-code .dw-file-name, .dw-folder-row {
+.dw-folder-name {
+  font-weight: 600;
+}
+.dw-no-code .dw-file-name, .dw-folder, .dw-count {
   color: var(--dw-muted);
+}
+.dw-on.dw-no-code .dw-file-name, .dw-on .dw-folder, .dw-on .dw-sign:not(.dw-status) {
+  color: var(--dw-secondary);
 }
 .dw-gone .dw-file-name {
   text-decoration: line-through;
   text-decoration-color: rgba(0,0,0,.4);
-}
-.dw-folder {
-  color: var(--dw-muted);
 }
 .dw-file-row .dw-folder {
   padding-left: 7px;
@@ -358,10 +374,31 @@
 .dw-file-row .dw-sign {
   width: 18px;
 }
-.dw-folder-row .ti {
-  width: 14px;
-  margin-left: -3px;
+.dw-count {
+  padding-right: 5px;
   font-size: 12px;
+}
+/* Ветки дерева: черта идёт вдоль всего, что лежит в папке, и у каждой её строки отходит вправо */
+.dw-branch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #d3d1c9;
+}
+.dw-branch.dw-last {
+  bottom: 15px;
+}
+.dw-own-branch::after {
+  content: "";
+  position: absolute;
+  top: 14px;
+  width: 5px;
+  height: 1px;
+  background: inherit;
+}
+.dw-lit-branch {
+  background: #8d8b84;
 }
 
 /*

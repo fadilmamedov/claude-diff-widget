@@ -7,7 +7,7 @@ import { createLit } from './lit';
 import { createPane, type Pane } from './pane';
 import { createPopover } from './popover';
 import { Session, type Spot } from './session';
-import { createSide } from './side';
+import { ROW, createSide } from './side';
 import { HEAD, LINE } from './sizes';
 import { MIN_CODE } from './stacks';
 import { createText, noteHtml, slideHtml, stepHtml, summaryHtml } from './text';
@@ -330,7 +330,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     const stepHeight = (step: Step) => textHeight(stepHtml(step)) + messagesHeight(step.problems) + (step.files.length - 1) * BETWEEN
       + step.files.reduce((sum, { file, problems }) => sum + codeHeight(file) + messagesHeight(problems), 0);
     const heights = [
-      side ? walk.files.length * 24 + 44 : 0,
+      side ? walk.files.length * ROW + 46 : 0,
       ...walk.files.map((file) => codeHeight(file) + (file.note && hasCode(file) ? textHeight(noteHtml(file)) : 0)),
       ...walk.steps.map((step) => (step.slide ? slideHeight(slideHtml(step, walk.steps)) : stepHeight(step))),
       walk.hasSummary ? slideHeight(summaryHtml(walk)) : 0,

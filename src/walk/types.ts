@@ -193,12 +193,18 @@ export interface Phrase {
 }
 
 /** Ширина текста в пикселях при заданном размере шрифта. */
-export type Measure = (text: string, size?: number) => number;
+export type Measure = (text: string, size?: number, weight?: number) => number;
 
-/** Строка дерева файлов: папка или файл. */
+/** Ветка дерева слева от строки: из какой папки она идёт и последняя ли на ней эта строка или папка, в которой строка лежит. */
+export interface Branch {
+  key: string;
+  last: boolean;
+}
+
+/** Строка дерева файлов: папка или файл. branches идут от внешней папки к своей, их число и есть глубина. */
 export type TreeRow =
-  | { kind: 'folder'; key: string; folders: string[]; depth: number; closed: boolean }
-  | { kind: 'file'; index: number; depth: number };
+  | { kind: 'folder'; key: string; folders: string[]; count: number; closed: boolean; branches: Branch[] }
+  | { kind: 'file'; index: number; branches: Branch[] };
 
 /** Текст сообщения; code, если он есть, стоит моноширинным шрифтом. */
 export interface Message {

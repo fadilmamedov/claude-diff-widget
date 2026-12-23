@@ -56,7 +56,7 @@ test('нажатие на границу без сдвига оставляет 
   expect(await height(page, '.dw-text')).toBeGreaterThan(before);
 });
 
-test('панель файлов: не уже 170px и не шире 45%, двойной щелчок помещает имена, из свёрнутой вытягивается', async ({ page }) => {
+test('панель файлов: не уже 170px, коду остаётся 320px, двойной щелчок помещает имена, из свёрнутой вытягивается', async ({ page }) => {
   const name = 'CartSummaryWithExpiredCoupon.module.ts';
   await openWalk(page, 'walk-side-width', walk(`${file(`src/${name}`, 3)}\n${file('src/b.ts', 3)}`));
   const shown = page.locator('.dw-file-name').first();
@@ -65,16 +65,28 @@ test('панель файлов: не уже 170px и не шире 45%, дво�
   await expect(shown).toHaveText(/….*\.ts$/);
   await page.locator('.dw-side-edge').dblclick();
   await expect(shown).toHaveText(name);
-  await drag(page, '.dw-side-edge', 500, 0);
+  await drag(page, '.dw-side-edge', 700, 0);
+  expect(await sideWidth(page), 'своего предела у панели нет').toBeGreaterThan(900);
   await resize(page, 700);
-  expect(await sideWidth(page)).toBe(Math.floor(698 * 0.45));
+  expect(await sideWidth(page)).toBe(698 - 320);
 
-  await drag(page, '.dw-side-edge', -300, 0);
+  await drag(page, '.dw-side-edge', -320, 0);
   await expect(page.locator('.dw-side')).toBeHidden();
   await expect(page.locator('[data-act=side]')).toHaveAttribute('title', 'Показать файлы');
   await drag(page, '.dw-side-edge', 220, 0);
   await expect(page.locator('.dw-side')).toBeVisible();
   expect(Math.abs(await sideWidth(page) - 220)).toBeLessThan(6);
+});
+
+test('двойной щелчок по границе в дереве учитывает отступы и жирные папки', async ({ page }) => {
+  const folder = 'components/availability/legend';
+  await openWalk(page, 'walk-tree-width', walk(`${file(`src/${folder}/SeatAvailabilityLegendCountdown.ts`, 3)}\n${file('src/b.ts', 3)}`));
+  await page.click('[data-act=tree]');
+  await expect(page.locator('.dw-folder-name')).toHaveText(/…/);
+  await page.locator('.dw-side-edge').dblclick();
+  await expect(page.locator('.dw-folder-name')).toHaveText(folder);
+  await expect(page.locator('.dw-file-name').first()).toHaveText('SeatAvailabilityLegendCountdown.ts');
+  expect(await page.locator('.dw-list').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
 test('в узком чате панель файлов сначала свёрнута, но выбор владельца важнее порога', async ({ page }) => {

@@ -28,7 +28,7 @@ test('высота части: по содержанию от 420 до 860px, к
 test('длинный текст берёт не больше 42%, а рядом с коротким кодом весь остаток', async ({ page }) => {
   await openWalk(page, 'walk-share', walk(`${file('a.ts', 99)}\n${file('b.ts', 8)}
 @@ step Длинный код\n${LONG_TEXT}\n@@ at a.ts\na1();\n@@ step Короткий код\n${LONG_TEXT}\n@@ at b.ts\nb1();`));
-  const share = async () => await height(page, '.dw-text') / (await height(page, '.dw-text') + await height(page, '.dw-code') + 1);
+  const share = async () => await height(page, '.dw-text') / (await height(page, '.dw-text') + await height(page, '.dw-code') + 6);
   expect(await share()).toBeCloseTo(0.42, 2);
   await next(page);
   expect(await share()).toBeGreaterThan(0.6);
@@ -68,7 +68,7 @@ test('панель файлов: не уже 170px, коду остаётся 32
   await drag(page, '.dw-side-edge', 700, 0);
   expect(await sideWidth(page), 'своего предела у панели нет').toBeGreaterThan(900);
   await resize(page, 700);
-  expect(await sideWidth(page)).toBe(698 - 320);
+  expect(await sideWidth(page)).toBe(698 - 6 - 320);
 
   await drag(page, '.dw-side-edge', -320, 0);
   await expect(page.locator('.dw-side')).toBeHidden();

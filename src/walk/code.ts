@@ -90,7 +90,6 @@ export function createCode(onScroll: () => void): Code {
     // Шапки и сообщения шириной с видимую часть. Постоянная полоса прокрутки в неё не входит.
     sheet.style.setProperty('--dw-width', `${el.getBoundingClientRect().width - (el.offsetWidth - el.clientWidth)}px`);
     stick();
-    el.classList.toggle('dw-scrolls', el.scrollWidth > el.clientWidth);
     containWheel(el);
   }
 

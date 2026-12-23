@@ -2,6 +2,7 @@ import { escapeHtml } from '../html';
 import { attributes, buttonHtml, clamp, containWheel, element, filesCount, fileTip, iconHtml, nameOf, noCodeHtml, statusHtml } from './controls';
 import { hasCode } from './files';
 import { commonFolder, fitFolders, fitName, splitPath, telling } from './names';
+import { EDGE } from './sizes';
 import { treeRows } from './tree';
 import type { Branch, Measure, TreeRow, Walk, WalkFile } from './types';
 
@@ -47,7 +48,7 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
   const common = commonFolder(paths).join('/');
   const folderCounts = telling(paths);
   const measure = textMeasure(main);
-  const maxWidth = () => Math.max(MIN_WIDTH, main.clientWidth - MIN_COLUMN);
+  const maxWidth = () => Math.max(MIN_WIDTH, main.clientWidth - EDGE - MIN_COLUMN);
   const closed = new Set<string>();
   let marked = new Set<number>();
   let tree = false;
@@ -124,12 +125,7 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
     else if (bottom > box.bottom) list.scrollTop += bottom - box.bottom + ROW;
   }
 
-  /** Обновляет то, что зависит от того, прокручивается ли список. */
-  function update(): void {
-    containWheel(list);
-    list.classList.toggle('dw-scrolls', list.scrollHeight > list.clientHeight);
-  }
-  new ResizeObserver(update).observe(list);
+  new ResizeObserver(() => containWheel(list)).observe(list);
 
   const side: Side = {
     el,
@@ -149,7 +145,7 @@ export function createSide({ files, showStatuses }: Walk, main: HTMLElement): Si
       // Пока панель была скрыта, прокрутить её к отмеченным файлам было нельзя.
       if (!isDrawn) reveal();
       isDrawn = true;
-      update();
+      containWheel(list);
     },
     mark(current) {
       marked = new Set(current.map((file) => files.indexOf(file)));

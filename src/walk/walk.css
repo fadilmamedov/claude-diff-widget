@@ -211,12 +211,15 @@
   box-shadow: 0 0 0 .5px rgba(0,0,0,.18);
 }
 
-/* Границы: видны тонкие линии, а место под указателем шире. Под указателем линия синеет и тянется */
 .dw-main {
   flex: 1;
   display: flex;
   min-height: 0;
 }
+/*
+ * Границы. Панель файлов, код и текст разделены серыми полосами с тонкой чертой по краям. Под указателем посередине
+ * полосы видна синяя линия.
+ */
 .dw-side-edge, .dw-text-edge, .dw-bottom-edge {
   flex: none;
   position: relative;
@@ -224,17 +227,28 @@
   touch-action: none;
   user-select: none;
 }
+.dw-side-edge, .dw-text-edge {
+  --dw-rim: rgba(0,0,0,.18);
+  background: linear-gradient(var(--dw-across),var(--dw-rim) .5px,transparent .5px calc(100% - .5px),var(--dw-rim) calc(100% - .5px)) var(--dw-neutral);
+}
 .dw-side-edge {
-  width: 9px;
-  margin: 0 -4px;
+  --dw-across: 90deg;
+  width: 6px;
   cursor: col-resize;
-  background: linear-gradient(rgba(0,0,0,.18) 0 0) 50%/.5px 100% no-repeat;
 }
 .dw-text-edge {
-  height: 9px;
-  margin: -4px 0;
+  --dw-across: 180deg;
+  height: 6px;
   cursor: row-resize;
-  background: linear-gradient(rgba(0,0,0,.3) 0 0) 50%/100% .5px no-repeat;
+}
+/* Взяться можно и чуть дальше полосы, но не со стороны списка и кода: там у самой границы их полосы прокрутки */
+.dw-side-edge::before, .dw-text-edge::before {
+  content: "";
+  position: absolute;
+  inset: 0 -3px 0 0;
+}
+.dw-text-edge::before {
+  inset: 0 0 -3px;
 }
 .dw-bottom-edge {
   position: absolute;
@@ -253,31 +267,22 @@
   border-radius: 2px;
   background: rgba(0,0,0,.17);
 }
-/* Полоса прокрутки лежит у самой границы, поэтому граница отступает от неё, а её линия остаётся на месте */
-.dw-code.dw-scrolls + .dw-text-edge {
-  margin: 0 0 -8px;
-  background-position: 0 .25px;
-}
-.dw-side:has(.dw-scrolls) + .dw-side-edge {
-  margin: 0 -8px 0 0;
-  background-position: .25px 0;
-}
 /* У свёрнутой панели граница стоит у левого края: за неё панель можно вытянуть обратно */
 .dw-side-hidden .dw-side {
   display: none;
 }
-.dw-side-hidden .dw-side-edge {
-  margin: 0 -9px 0 0;
-  background: none;
-}
 .dw-side-edge:is(:hover, .dw-dragged) {
-  background: linear-gradient(var(--dw-blue) 0 0) 50%/2px 100% no-repeat;
-}
-.dw-side-hidden .dw-side-edge:is(:hover, .dw-dragged) {
-  background-position: 0;
+  background: linear-gradient(var(--dw-blue) 0 0) 50%/2px 100% no-repeat var(--dw-neutral);
 }
 .dw-text-edge:is(:hover, .dw-dragged) {
-  background: linear-gradient(var(--dw-blue) 0 0) 50%/100% 2px no-repeat;
+  background: linear-gradient(var(--dw-blue) 0 0) 50%/100% 2px no-repeat var(--dw-neutral);
+}
+.dw-side-hidden .dw-side-edge {
+  margin-right: -6px;
+  background: none;
+}
+.dw-side-hidden .dw-side-edge:is(:hover, .dw-dragged) {
+  background: linear-gradient(var(--dw-blue) 0 0) 0/2px 100% no-repeat;
 }
 .dw-bottom-edge:is(:hover, .dw-dragged) {
   background: linear-gradient(var(--dw-blue) 0 0) 100% 100%/100% 2px no-repeat;
@@ -286,12 +291,15 @@
   background: var(--dw-blue);
 }
 
-/* Панель файлов */
+/* Панель файлов. Фон чуть темнее белого, поэтому серый текст здесь темнее, чем в остальном виджете */
 .dw-side {
+  --dw-secondary: #4b4a46;
+  --dw-muted: #6a6963;
   flex: none;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  background: #fbfbfb;
   /* Чуть плотнее, чем в остальном виджете: мелкие имена так легче читать */
   -webkit-font-smoothing: auto;
 }
@@ -384,7 +392,7 @@
   top: 0;
   bottom: 0;
   width: 1px;
-  background: #d3d1c9;
+  background: #bcbab1;
 }
 .dw-branch.dw-last {
   bottom: 15px;

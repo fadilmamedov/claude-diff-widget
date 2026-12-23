@@ -226,8 +226,8 @@ test('границы тянутся до своих пределов, двойн
   expect(await height()).toBe(1400);
 
   await drag(page, '.dw-side-edge', 1000, 0);
-  expect(await sideWidth(), 'коду остаётся 320px').toBe(1298 - 320);
-  await drag(page, '.dw-side-edge', 300 - 978, 0);
+  expect(await sideWidth(), 'коду остаётся 320px').toBe(1298 - 6 - 320);
+  await drag(page, '.dw-side-edge', 300 - 972, 0);
   await drag(page, '.dw-side-edge', -280, 0);
   await expect(page.locator('.dw-side')).toBeHidden();
   await page.click('[data-act=side]');
@@ -585,17 +585,32 @@ test('после сворачивания и разворачивания кол
   expect(await roll(), 'запас под кодом кончился').toBe(100);
 });
 
-test('граница текста не закрывает полосу прокрутки кода, когда он прокручивается вбок', async ({ page }) => {
-  await openWalk(page, 'walk-bar', walk(`@@ file a.ts\n@@ 1 @@\nshort();\n@@ file b.ts\n@@ 1 @@\n${'x'.repeat(400)}\n@@ step Шаг\nТекст.\n@@ at a.ts\nshort();\n@@ step Длинный\nТекст.\n@@ at b.ts\n${'x'.repeat(400)}`));
-  // На сколько граница заходит на код и где видна её линия.
-  const edge = () => page.evaluate(() => {
-    const code = document.querySelector('.dw-code').getBoundingClientRect();
-    const box = document.querySelector('.dw-text-edge').getBoundingClientRect();
-    return { over: Math.round(code.bottom - box.top), height: box.height };
-  });
-  expect(await edge()).toEqual({ over: 4, height: 9 });
+test('за границу можно взяться чуть дальше полосы, но полосы прокрутки кода и списка она не закрывает', async ({ page }) => {
+  await openWalk(page, 'walk-bar', PART);
   await next(page);
-  expect(await edge()).toEqual({ over: 0, height: 9 });
+  // Что лежит под указателем в стольких пикселях от краёв границы.
+  const around = (selector, side) => page.evaluate(([css, isSide]) => {
+    const box = document.querySelector(css).getBoundingClientRect();
+    const isEdge = (d) => !!document.elementFromPoint(...(isSide ? [d, box.top + 300] : [box.left + 300, d])).closest(css);
+    const [from, to] = isSide ? [box.left, box.right] : [box.top, box.bottom];
+    return { size: to - from, before: isEdge(from - 1), after: isEdge(to + 2), far: isEdge(to + 4) };
+  }, [selector, side]);
+  const edge = { size: 6, before: false, after: true, far: false };
+  expect(await around('.dw-side-edge', true)).toEqual(edge);
+  expect(await around('.dw-text-edge', false)).toEqual(edge);
+});
+
+test('у свёрнутой панели полосы нет, и место она не занимает', async ({ page }) => {
+  await openWalk(page, 'walk-hidden-edge', PART);
+  await next(page);
+  await page.click('[data-act=side]');
+  await page.mouse.move(0, 0);
+  const { shift, background } = await page.evaluate(() => ({
+    shift: document.querySelector('.dw-column').getBoundingClientRect().left - document.querySelector('.dw-main').getBoundingClientRect().left,
+    background: getComputedStyle(document.querySelector('.dw-side-edge')).background,
+  }));
+  expect(shift).toBe(0);
+  expect(background).toMatch(/^rgba\(0, 0, 0, 0\) none/);
 });
 
 test('полупрозрачный серый хоста не просвечивает в шапках и не темнеет у номеров разделителя', async ({ page }) => {

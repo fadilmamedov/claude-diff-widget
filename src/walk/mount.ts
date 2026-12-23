@@ -8,7 +8,7 @@ import { createPane, type Pane } from './pane';
 import { createPopover } from './popover';
 import { Session, type Spot } from './session';
 import { ROW, createSide } from './side';
-import { HEAD, LINE } from './sizes';
+import { EDGE, HEAD, LINE } from './sizes';
 import { MIN_CODE } from './stacks';
 import { createText, noteHtml, slideHtml, stepHtml, summaryHtml } from './text';
 import { createTop, stepsListHtml } from './top';
@@ -21,13 +21,11 @@ const MAX_HEIGHT = 1400;
 /** Высота разделителя между кусками и промежуток между файлами. */
 const GAP = 24;
 const BETWEEN = 12;
-/** Высота верхней строки, полосы под кодом и рамки, с запасом в пару пикселей на округление. */
-const FRAME = 56;
+/** Высота верхней строки, границы текста, места под ручкой высоты и рамки, с запасом в пару пикселей на округление. */
+const FRAME = 55 + EDGE;
 const MIN_TEXT = 60;
 /** Доля места, которую текст занимает сам, когда кода много. */
 const TEXT_SHARE = 0.42;
-/** Толщина черты между кодом и текстом. */
-const EDGE = 1;
 
 /** Вставляет перед anchor часть, которая проводит по коду, и связывает её панели между собой. */
 export function mountWalk(anchor: Element, walk: Walk): void {

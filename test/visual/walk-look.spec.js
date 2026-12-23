@@ -38,6 +38,9 @@ const SHOTS = {
       await page.locator('.dw-file-row', { hasText: 'coupon.ts' }).hover();
     },
   },
+  // Синяя линия стоит посередине полосы.
+  'side-edge': { part: 'delivery', hover: true, act: async (page) => { await next(page, 1); await page.hover('.dw-side-edge'); } },
+  'text-edge': { part: 'delivery', hover: true, act: async (page) => { await next(page, 1); await page.hover('.dw-text-edge'); } },
   summary: { part: 'delivery', act: (page) => next(page, 4) },
   'steps-list': { part: 'delivery', act: async (page) => { await next(page, 1); await page.click('.dw-number'); } },
   // Текущий шаг с длинным названием и кодом в нём, а под указателем соседний.

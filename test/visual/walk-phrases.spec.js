@@ -1,6 +1,6 @@
 // Подсветка кода из пояснения: случаи, которых нет в walk.spec.js.
 import { test, expect, openCase } from './sandbox.js';
-import { HEAD, fileRow, lines, lit, next, openWalk, phrase, scrollTop, setScroll, size, tops, walk } from './walk-page.js';
+import { HEAD, current, fileRow, follow, lines, lit, next, openWalk, phrase, scrollTop, setScroll, size, spots, tops, walk } from './walk-page.js';
 
 const LONG = `@@ file src/long.ts
 @@ status unchanged
@@ -53,21 +53,19 @@ long7
 ...
 -old2();`);
 
-const far = (page) => page.locator('.dw-far');
-
 test('на слайде фразы — обычный текст, а уход с шага снимает подсветку', async ({ page }) => {
   await openWalk(page, 'walk-phrase-leave', PART);
   await expect(page.locator('.dw-ref')).toHaveCount(0);
   await expect(page.locator('.dw-text')).toContainText('На слайде подсвечивать нечего, ведь');
   await next(page);
   await phrase(page, 'here').hover();
-  expect((await lit(page)).parts).toEqual(['long41']);
+  expect(await lit(page)).toEqual(['long41']);
   // Нажатие без движения мыши: курсор остаётся там, где была фраза.
   const left = await page.evaluate(() => {
     document.querySelector('[data-act=files]').click();
-    return { parts: CSS.highlights.get('dw-lit')?.size ?? 0, far: document.querySelector('.dw-far').hidden };
+    return document.querySelectorAll('.dw-spot, .dw-bar').length;
   });
-  expect(left).toEqual({ parts: 0, far: true });
+  expect(left).toBe(0);
 });
 
 test('щелчок сдвигает код вбок, только если нужно, и обратно, а высокий кусок показывает с начала', async ({ page }) => {
@@ -75,14 +73,15 @@ test('щелчок сдвигает код вбок, только если ну�
   await next(page);
   const aside = () => size(page, '.dw-code', 'scrollLeft');
   const start = await scrollTop(page);
-  await phrase(page, 'here').click();
+  await follow(page, 'here');
   expect(await scrollTop(page), 'видимый кусок код не двигает').toBe(start);
-  await phrase(page, 'side').click();
+  await follow(page, 'side');
   expect(await aside()).toBeGreaterThan(0);
-  await expect(far(page)).toBeHidden();
-  await phrase(page, 'here').click();
+  const [edge, right] = await page.locator('.dw-code').evaluate((el) => [el.querySelector('.dw-spot').getBoundingClientRect().right, el.getBoundingClientRect().right]);
+  expect(edge, 'место видно целиком').toBeLessThan(right);
+  await follow(page, 'here');
   expect(await aside()).toBe(0);
-  await phrase(page, 'tall').click();
+  await follow(page, 'tall');
   expect((await tops(page, '.dv-r'))[1]).toBe(HEAD);
 });
 
@@ -92,6 +91,7 @@ test('ссылка внутри фразы открывается, а код н�
   const before = await scrollTop(page);
   await page.evaluate(() => document.addEventListener('click', (event) => event.preventDefault()));
   await phrase(page, 'far').locator('a').click();
+  await page.waitForTimeout(300);
   expect(await scrollTop(page)).toBe(before);
 });
 
@@ -99,20 +99,21 @@ test('на двух файлах: отобранные строки измене
   await openWalk(page, 'walk-phrase-files', PART);
   await next(page, 2);
   await phrase(page, 'old').hover();
-  expect(await lit(page)).toEqual({ parts: [], rows: ['old1();', 'old2();'] });
+  expect(await lit(page)).toEqual(['old1();', 'old2();']);
   await phrase(page, 'mixed').hover();
-  expect((await lit(page)).rows).toEqual(['const diff40 = 40;', 'old1();', 'new1();', 'old2();']);
+  expect(await lit(page), 'соседние строки — одна плашка').toEqual(['const diff40 = 40;\nold1();\nnew1();\nold2();']);
 
-  await phrase(page, 'both').hover();
-  await expect(far(page)).toHaveText('↓ 1 ниже');
-  await page.mouse.move(0, 0);
-  // Седьмая строка стоит в области кода, но закрыта шапкой.
+  // Седьмая строка стоит в области кода, но закрыта шапкой, поэтому щелчок к ней ведёт.
   await setScroll(page, await scrollTop(page) + (await tops(page, '.dv-r'))[6] - 8);
-  await phrase(page, 'both').hover();
-  await expect(far(page)).toHaveText(/^↑ 1 выше\s+↓ 1 ниже$/);
+  await follow(page, 'both');
+  expect((await tops(page, '.dv-r'))[6]).toBeGreaterThanOrEqual(HEAD);
+  expect(await current(page)).toBe(0);
+  await follow(page, 'both');
+  expect(await current(page)).toBe(1);
   await page.locator('.dw-fold').first().click();
-  await phrase(page, 'both').hover();
-  await expect(far(page), 'кусок в свёрнутом файле не виден').toBeVisible();
+  await follow(page, 'both');
+  await expect(page.locator('.dw-folded'), 'свёрнутый файл разворачивается').toHaveCount(0);
+  expect(await current(page)).toBe(0);
 });
 
 test('цвета, которые пришли во время наведения, подсветку не сбрасывают', async ({ page }) => {
@@ -128,8 +129,7 @@ test('цвета, которые пришли во время наведения
   release();
   await opened;
   await expect(page.locator('.dw-code .dv-c span[style]').first()).toBeAttached();
-  expect(await lit(page)).toEqual({ parts: ['long41'], rows: [] });
-  expect(await page.evaluate(() => [...CSS.highlights.get('dw-lit')].every((range) => range.startContainer.isConnected))).toBe(true);
+  expect(await lit(page)).toEqual(['long41']);
 });
 
 test('в режиме «Файлы» подсветки нет, и заметка показывает фразу обычным текстом', async ({ page }) => {
@@ -138,4 +138,30 @@ test('в режиме «Файлы» подсветки нет, и заметк�
   await fileRow(page, 'a.ts').click();
   await expect(page.locator('.dw-text')).toHaveText('Здесь фраза.');
   await expect(page.locator('.dw-ref')).toHaveCount(0);
+});
+
+const BLOCK = walk(`@@ file a.ts
+@@ 1 @@
+start();
+  const held = (event) => {
+    dispatch(event);
+  };
+end();
+@@ step Шаг
+⟦Кусок⟧(middle)
+@@ at a.ts
+start();
+@@ ref middle
+  const held = ⟦(event) => {
+...
+  }⟧;`);
+
+test('кусок с середины строки до середины другой — одна плашка с вырезанными углами', async ({ page }) => {
+  await openWalk(page, 'walk-phrase-middle', BLOCK);
+  await phrase(page, 'middle').hover();
+  expect(await spots(page)).toEqual([{ lines: ['(event) => {', 'dispatch(event);', '}'], isCurrent: false }]);
+  await page.locator('.dv-menu-btn').click();
+  await page.click('[data-act=wrap]');
+  await phrase(page, 'middle').hover();
+  expect(await lit(page), 'и после включения переноса').toEqual(['(event) => {\ndispatch(event);\n}']);
 });

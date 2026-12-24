@@ -64,7 +64,8 @@ export function mountWalk(anchor: Element, walk: Walk): void {
     return;
   }
   if (side) main.append(side.el, sideEdge);
-  column.append(code.el, textEdge, text.el, text.more, lit.far);
+  code.el.append(lit.layer);
+  column.append(code.el, lit.rail, textEdge, text.el, text.more);
   main.append(column);
   root.append(main, popover.el, bottomEdge);
   anchor.before(root);
@@ -157,6 +158,7 @@ export function mountWalk(anchor: Element, walk: Walk): void {
 
   /** Событие прокрутки приходит с задержкой, поэтому перед сменой экрана положение сохраняется ещё раз. */
   function leave(): void {
+    code.land();
     if (code.touched && screen() !== 'slide') keepCode();
     session.view().textTop = text.el.scrollTop;
   }

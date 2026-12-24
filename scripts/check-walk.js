@@ -74,7 +74,11 @@ function printFound(part) {
 function describe({ file: source, lines, part }) {
   const name = source.path.split('/').pop();
   const first = source.lines[lines[0]];
-  if (part) return `${name}: ${first.type === ' ' ? '' : first.type}⟦${first.text.slice(part.from, part.to)}⟧`;
-  const last = lines.length > 1 ? ` … ${source.lines[lines[lines.length - 1]].raw}` : '';
-  return `${name}, строк ${lines.length}: ${first.raw}${last}`;
+  const last = source.lines[lines[lines.length - 1]];
+  const sign = ({ type }) => (type === ' ' ? '' : type);
+  if (part && lines.length > 1) {
+    return `${name}, строк ${lines.length}: ${sign(first)}⟦${first.text.slice(part.from)} … ${sign(last)}${last.text.slice(0, part.to)}⟧`;
+  }
+  if (part) return `${name}: ${sign(first)}⟦${first.text.slice(part.from, part.to)}⟧`;
+  return `${name}, строк ${lines.length}: ${first.raw}${lines.length > 1 ? ` … ${last.raw}` : ''}`;
 }

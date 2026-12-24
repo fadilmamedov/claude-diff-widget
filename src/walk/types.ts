@@ -79,7 +79,7 @@ export interface Place {
   lines: number[];
 }
 
-/** Кусок для фразы. С part это часть единственной строки lines[0], без него целые строки. */
+/** Кусок для фразы. Без part это целые строки, с ним часть: from — позиция в первой строке, to — в последней. */
 export interface Piece {
   file: WalkFile;
   lines: number[];

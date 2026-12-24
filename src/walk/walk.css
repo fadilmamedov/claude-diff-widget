@@ -13,7 +13,13 @@
   --dw-active: rgba(0,0,0,.09);
   --dw-line: .5px solid rgba(0,0,0,.18);
   --dw-blue: #2c6fd6;
-  --dw-lit: rgba(214,74,206,.2);
+  /* Место фразы на белом фоне и оно же текущее */
+  --dw-spot: #ecebe7;
+  --dw-spot-current: #dbd9d2;
+  /* Черта под фразой и столбики у края кода */
+  --dw-dash: #a3a198;
+  --dw-dash-over: #75736b;
+  --dw-dash-current: #45433e;
   --dw-sans: var(--font-sans,system-ui,-apple-system,sans-serif);
   --dw-mono: var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);
   position: relative;
@@ -428,6 +434,44 @@
   /* Прокрутку при смене содержимого ставит сам виджет */
   overflow-anchor: none;
 }
+/*
+ * Столбики у края кода: где по всей высоте прокрутки лежат места фразы. Высота столбика — сколько кода занимает место.
+ * Они левее всплывающего ползунка, чтобы не сливаться с ним, и правее кнопки меню в шапке. На нажатия не отвечают.
+ */
+.dw-only-text .dw-rail {
+  display: none;
+}
+.dw-rail {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+/* Светлый кант отделяет столбик от кода и шапок */
+.dw-bar {
+  position: absolute;
+  border-radius: 3px;
+  background: var(--dw-dash);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.75);
+  transition: background-color .15s;
+}
+.dw-bar.dw-current {
+  background: var(--dw-dash-current);
+}
+.dw-rail .dw-bar {
+  right: 10px;
+  width: 4px;
+}
+.dw-rail .dw-current {
+  right: 9px;
+  width: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dw-bar, .dw-ref {
+    transition: none!important;
+  }
+}
 .dw-sheet {
   width: max-content;
   min-width: 100%;
@@ -547,9 +591,14 @@
 .dw .dv-gap {
   background: var(--dw-neutral);
 }
+/* Сам код лежит над плашками мест, поэтому фон под ним меняется, а цвет букв нет */
+.dw .dv-c {
+  position: relative;
+  z-index: 1;
+}
 .dw .dv-n, .dw .dv-m {
   position: sticky;
-  z-index: 1;
+  z-index: 2;
   left: 0;
   background: inherit;
 }
@@ -565,26 +614,30 @@
   color: #7a4808;
 }
 
-/* Подсветка из пояснения: части строк красит ::highlight, целые строки класс. Переменные в ::highlight не берутся */
-.dw ::highlight(dw-lit) {
-  background: rgba(214,74,206,.2);
-}
-.dw-lit .dv-c {
-  background: var(--dw-lit);
-}
-/* Метка о кусках, которых не видно */
-.dw-far {
+/* Места фразы в коде. Плашки лежат над фоном строк, но под кодом, номерами и шапками, и прокручиваются вместе с кодом */
+.dw-spots {
   position: absolute;
-  right: 20px;
-  z-index: 6;
-  padding: 1px 10px;
-  border-radius: 11px;
-  background: #96409f;
-  box-shadow: 0 1px 4px rgba(0,0,0,.2);
-  color: #fff;
-  font-size: 12px;
-  white-space: nowrap;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+/* Место того же цвета, что его строка, только гуще. Одна полупрозрачная серая на цветных строках выглядит грязной */
+.dw-spot {
+  --dw-on-plain: var(--dw-spot);
+  --dw-on-add: #cbe5dd;
+  --dw-on-del: #f5d6d6;
+  --dw-on-mark: #f9e0b8;
+  --dw-on-mark-blue: #cfe0f4;
+  position: absolute;
   pointer-events: none;
+}
+.dw-spot.dw-current {
+  --dw-on-plain: var(--dw-spot-current);
+  --dw-on-add: #b4dace;
+  --dw-on-del: #ecbfbf;
+  --dw-on-mark: #f0cd90;
+  --dw-on-mark-blue: #b1cbea;
 }
 
 /* Нижняя панель, слайды и итог */
@@ -776,18 +829,40 @@
 .dw-md td code {
   overflow-wrap: normal;
 }
-/* Фраза, для которой есть куски кода. Под указателем она того же цвета, что и сами куски */
+/*
+ * Фраза, для которой есть места в коде. Состояния различает только черта: под указателем темнее, у выбранной ещё и толще.
+ * Черта нарисована фоном, потому что у подчёркивания не бывает скруглённых концов: два кружка и полоса между ними.
+ */
+@property --dw-stroke {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
 .dw-ref {
-  border-bottom: 2px solid #cb86d3;
-  cursor: pointer;
+  --dw-stroke: var(--dw-dash);
+  --dw-thick: 1.5px;
+  --dw-cap: radial-gradient(closest-side,var(--dw-stroke) calc(100% - .4px),transparent);
+  /* Середина черты стоит на месте при любой толщине */
+  --dw-low: calc(100% - (3px - var(--dw-thick))/2);
+  padding-bottom: 4px;
+  background: var(--dw-cap) 0 var(--dw-low)/var(--dw-thick) var(--dw-thick) no-repeat,
+    var(--dw-cap) 100% var(--dw-low)/var(--dw-thick) var(--dw-thick) no-repeat,
+    linear-gradient(var(--dw-stroke) 0 0) 50% var(--dw-low)/calc(100% - var(--dw-thick)) var(--dw-thick) no-repeat;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+  cursor: pointer;
+  transition: --dw-stroke .12s;
 }
-
 .dw-ref:hover {
-  background-color: var(--dw-lit);
+  --dw-stroke: var(--dw-dash-over);
 }
-.dw .dw-ref:hover code {
+.dw-ref.dw-chosen {
+  --dw-stroke: var(--dw-dash-current);
+  --dw-thick: 3px;
+}
+/* Имя кода внутри фразы не прерывает её черту своим фоном */
+.dw .dw-ref code {
+  padding: 0;
   background: none;
 }
 

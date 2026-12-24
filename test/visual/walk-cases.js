@@ -131,6 +131,56 @@ itemsTotal(cart.items)} />
 Расчёт проверен тестами. Под вопросом одно: покупатель не видит, что купон **просрочен**.
 `),
 
+  // Места на белой, зелёной, красной, жёлтой и голубой строках и кусок с середины строки до середины другой.
+  spots: walk(String.raw`
+@@ part Места фраз
+@@ file src/cart/hold.ts
+@@ status modified
+@@ -8,6 +8,9 @@ >> holdItems
+ export async function holdItems(cart: Cart) {
+-  const until = Date.now() + 300;
+-  return save(cart, until);
++  return db.transaction(async (tx) => {
++    const until = Date.now() + minutes(10);
++    const hold = await save(tx, cart, until);
++    return hold;
++  });
+ }
+ 
+ export const release = (id: string) => remove(id);
+@@ file src/cart/Timer.tsx
+@@ status unchanged
+@@ mark 5
+@@ mark-blue 6
+@@ 4 @@ >> Timer
+  const left = useCountdown(hold.until);
+  if (left === 0) return null;
+  return <span>{left}</span>;
+@@ step Бронь живёт десять минут
+@@ text
+Срок виден ⟦во всех этих местах⟧(all), запись идёт ⟦в одной транзакции⟧(middle), а таймер ⟦сам считает ${'`'}left${'`'}⟧(left).
+@@ at hold.ts
++    const until = Date.now() + minutes(10);
+@@ at Timer.tsx
+  const left = useCountdown(hold.until);
+@@ ref all hold.ts
+ export const release = ⟦(id: string) => remove(id)⟧;
+@@ ref all hold.ts
+Date.now() + 300
+@@ ref all hold.ts
+Date.now() + minutes(10)
+@@ ref all Timer.tsx
+left === 0
+@@ ref all Timer.tsx
+  return <span>{left}</span>;
+@@ ref middle hold.ts
++  return ⟦db.transaction(async (tx) => {
+...
++  })⟧;
+@@ ref left Timer.tsx
+useCountdown(hold.until)
+`),
+
   // Ошибки шага: место во втором файле не найдено, третьего файла нет.
   'broken-step': walk(String.raw`
 @@ part Шаг с ошибками

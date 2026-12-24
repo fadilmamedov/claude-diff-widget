@@ -1,230 +1,273 @@
+import type { MarkRange } from '../types';
 import type { Code } from './code';
 import { clamp, element } from './controls';
 import type { Pane } from './pane';
-import { HEAD, LINE } from './sizes';
+import { outline, type Box } from './plate';
+import { createRail } from './rail';
+import { LINE } from './sizes';
 import type { Piece } from './types';
 
-// Имя подсветки в CSS. Реестр подсветок общий на страницу, но курсор бывает только на одной фразе.
-const HIGHLIGHT = 'dw-lit';
+/** Отступ плашки от кода по бокам. */
+const PAD = 3;
 
-// Высота метки, и она же вместе с отступом от края.
-const FAR = 22;
-const FAR_ROOM = 30;
+/** Цвета строк, у которых место рисуется своим оттенком. */
+const TINTS = ['add', 'del', 'mark', 'mark-blue'];
 
-/** Подсветка кусков кода из пояснения: наведение на фразу, метка о кусках за краем и переход к ним по щелчку. */
+/** Место в коде. С part это часть: from — позиция в первой строке, to — в последней. Без part строки целиком. */
+interface PlaceSpot {
+  pane: Pane;
+  lines: number[];
+  part?: MarkRange;
+}
+
+/** Связь пояснения с кодом: наведение на фразу показывает все её места, щелчки ведут по ним по кругу. */
 export interface Lit {
-  /** Метка у правого края кода. */
-  far: HTMLElement;
-  /** Новый шаг: куски его фраз по именам. */
+  /** Плашки под местами. Лежат в области кода и прокручиваются вместе с ней. */
+  layer: HTMLElement;
+  /** Столбики у края кода. Стоят поверх него и не прокручиваются. */
+  rail: HTMLElement;
+  /** Новый шаг: куски его фраз по именам. Панели файлов к этому времени уже стоят на месте. */
   show(pieces: Map<string, Piece[]>): void;
-  /** Подсвечивает заново, если курсор на фразе: строки перерисованы или стоят на другом месте. */
+  /** Рисует всё заново: строки перерисованы или стоят на другом месте. */
   refresh(): void;
 }
 
-/** Кусок на экране: его строки и то место, которое они занимают в области кода. */
-interface Shown {
-  piece: Piece;
-  pane: Pane;
-  rows: HTMLElement[];
-  top: number;
-  bottom: number;
-  /** Только у части строки. */
-  range: Range | null;
+/** Строка экрана: сам код места на ней и какого цвета её фон. */
+interface Strip extends Box {
+  tint: string;
 }
 
-/** text — панель с пояснением, isSelecting отличает выделение текста от щелчка. unfold разворачивает файл, onJump вызывается после перехода к куску. */
+/** Место на экране. */
+interface Shown {
+  spot: PlaceSpot;
+  rows: HTMLElement[];
+  /** Сам код места по строкам экрана, в координатах окна, без отступов слева. Пустая строка имеет нулевую ширину. */
+  strips: Strip[];
+  /** Края места по вертикали относительно верха области кода. */
+  top: number;
+  bottom: number;
+}
+
+/** text — панель с пояснением, isSelecting отличает выделение текста от щелчка. unfold разворачивает файл, onJump вызывается, когда код встал на место. */
 export function createLit(code: Code, text: HTMLElement, isSelecting: (click: MouseEvent) => boolean, unfold: (pane: Pane) => void, onJump: () => void): Lit {
-  const far = element('<div class="dw-far" hidden></div>');
-  let pieces = new Map<string, Piece[]>();
-  let phrase: HTMLElement | null = null;
-  let litRows: HTMLElement[] = [];
-  /** Кусок, к которому вёл последний щелчок по фразе. */
-  let last = new WeakMap<HTMLElement, number>();
-
-  const piecesOf = (el: HTMLElement) => pieces.get(el.dataset.ref!) ?? [];
-  const paneOf = ({ file }: Piece) => code.panes.find((pane) => pane.file === file);
-  const edges = () => el.getBoundingClientRect();
+  const layer = element('<div class="dw-spots"></div>');
   const { el } = code;
+  const rail = createRail(el);
+  let byName = new Map<string, PlaceSpot[]>();
+  /** Выбранная фраза и место, на котором сейчас владелец. */
+  let chosen: { name: string; spot: PlaceSpot } | null = null;
+  /** Фраза под указателем. */
+  let hovered: string | null = null;
 
-  function locate(piece: Piece): Shown | null {
-    const pane = paneOf(piece);
-    const rows = pane?.rowOf.length ? piece.lines.map((line) => pane.rows[pane.rowOf[line]]) : [];
-    if (!pane || !rows.length) return null;
+  const edges = () => el.getBoundingClientRect();
+  const spotsOf = (name: string | null | undefined) => (name && byName.get(name)) || [];
+
+  function locate(spot: PlaceSpot): Shown {
+    const rows = spot.lines.map((line) => spot.pane.rows[spot.pane.rowOf[line]]);
+    const strips = rows.flatMap((row, i): Strip[] => {
+      const cell = row.querySelector<HTMLElement>('.dv-c')!;
+      const own = cell.textContent!;
+      const from = spot.part && i === 0 ? spot.part.from : own.length - own.trimStart().length;
+      const to = spot.part && i === rows.length - 1 ? spot.part.to : own.trimEnd().length;
+      const box = row.getBoundingClientRect();
+      const inked = from < to ? linesOf([...rangeOf(cell, from, to).getClientRects()]) : [];
+      const lines = inked.length ? inked : [rect(box.left, box.top, box.left, box.bottom)];
+      const tint = TINTS.find((name) => row.classList.contains(`dv-${name}`)) ?? 'plain';
+      return lines.map(({ left, right, top, bottom }) => ({ left, right, top, bottom, tint }));
+    });
     const { top } = edges();
-    const first = rows[0].getBoundingClientRect();
-    const shown: Shown = { piece, pane, rows, top: first.top - top, bottom: rows[rows.length - 1].getBoundingClientRect().bottom - top, range: null };
-    if (!piece.part) return shown;
-    const range = rangeOf(rows[0].querySelector('.dv-c')!, piece.part.from, piece.part.to);
-    // Перенесённая строка может быть выше экрана, поэтому место части считается по тем её строкам, где она стоит.
-    const height = first.height / Math.max(1, Math.round(first.height / LINE));
-    const box = range.getBoundingClientRect();
-    const from = Math.floor((box.top - first.top) / height);
-    const to = Math.ceil((box.bottom - first.top) / height);
-    return { ...shown, range, top: first.top - top + from * height, bottom: first.top - top + to * height };
+    return { spot, rows, strips, top: strips[0].top - top, bottom: strips[strips.length - 1].bottom - top };
   }
 
-  /** Виден ли кусок хотя бы частично. У нескольких строк считаются только свои: между ними бывают чужие. */
-  function isSeen({ pane, rows, range, top, bottom }: Shown): boolean {
-    if (!range) return rows.some((row) => code.isSeen(pane, row));
-    const { from, to } = code.window(pane);
-    return bottom > from + 4 && top < to - 4;
-  }
-
-  /** Края части строки и края места, где она видна: слева его закрывают номера. */
-  function sides({ rows, range }: Shown) {
-    const { left, right } = range!.getBoundingClientRect();
+  /** Края места по горизонтали и края, между которыми оно видно: слева его закрывают номера. Нужны только части одной строки. */
+  function sides({ spot, rows, strips }: Shown) {
+    if (!spot.part || rows.length > 1) return null;
     const from = rows[0].querySelector('.dv-m')!.getBoundingClientRect().right;
-    return { left, right, from, to: edges().left + el.clientWidth };
+    return { left: Math.min(...strips.map(({ left }) => left)), right: Math.max(...strips.map(({ right }) => right)), from, to: edges().left + el.clientWidth };
   }
 
-  /** Виден ли кусок целиком. Без части строки смотрим только по вертикали: строка бывает шире экрана. */
+  /** Видно ли место целиком. Длинные строки целиком смотрятся только по вертикали: они бывают шире экрана. */
   function isWhole(shown: Shown): boolean {
-    const { from, to } = code.window(shown.pane);
+    const { from, to } = code.window(shown.spot.pane);
     return shown.top >= from - 1 && shown.bottom <= to + 1 && isWholeAcross(shown);
   }
 
   function isWholeAcross(shown: Shown): boolean {
-    if (!shown.range) return true;
-    const { left, right, from, to } = sides(shown);
-    return left >= from - 1 && right <= to + 1;
+    const part = sides(shown);
+    return !part || (part.left >= part.from - 1 && part.right <= part.to + 1);
   }
 
-  /** Прокрутка, при которой кусок виден целиком, насколько он помещается. */
+  /** Прокрутка, при которой место видно целиком, насколько оно помещается, и вокруг него есть код. */
   function target(shown: Shown): { top: number; left: number } {
-    const { from, to } = code.room(shown.pane);
+    const { from, to } = code.room(shown.spot.pane);
     const { scrollTop, scrollLeft } = el;
-    const highest = scrollTop + shown.top - from;
-    const lowest = scrollTop + shown.bottom - to;
-    const spare = highest - lowest;
-    let top = scrollTop;
-    if (spare < 0) top = highest; // кусок выше экрана показан с начала
-    else if (scrollTop < lowest || scrollTop > highest) {
-      if (!isSeen(shown)) top = highest - Math.min(spare, 5 * LINE);
-      else top = scrollTop < lowest ? lowest + Math.min(spare, LINE) : highest - Math.min(spare, LINE);
-    }
+    const spare = to - from - (shown.bottom - shown.top);
+    // Если не хватает только ширины, по вертикали код стоит.
+    const isWholeDown = shown.top >= from - 1 && shown.bottom <= to + 1;
+    const top = isWholeDown ? scrollTop : scrollTop + shown.top - from - Math.max(0, spare) * 0.4;
     let left = 0;
-    if (shown.range) {
-      const part = sides(shown);
-      // Вбок код сдвигается, только если от начала строк кусок не помещается.
+    const part = sides(shown);
+    if (part) {
+      // Вбок код сдвигается, только если от начала строк место не помещается.
       const beyond = part.right + scrollLeft - part.to;
       if (isWholeAcross(shown)) left = scrollLeft;
-      else if (beyond > 0) left = Math.min(beyond + 16, part.left + scrollLeft - part.from - 16);
+      else if (beyond > 0) left = Math.min(beyond + 24, part.left + scrollLeft - part.from - 24);
     }
-    return {
-      top: clamp(top, 0, el.scrollHeight - el.clientHeight),
-      left: clamp(left, 0, el.scrollWidth - el.clientWidth),
-    };
+    return { top: clamp(top, 0, el.scrollHeight - el.clientHeight), left: clamp(left, 0, el.scrollWidth - el.clientWidth) };
   }
 
-  /** Некуда ли вести: кусок виден целиком или виден настолько, насколько помещается. */
-  function isShown(piece: Piece): boolean {
-    const shown = paneOf(piece)?.folded ? null : locate(piece);
-    if (!shown) return false;
-    if (isWhole(shown)) return true;
-    const { top, left } = target(shown);
-    return Math.abs(top - el.scrollTop) <= 2 && Math.abs(left - el.scrollLeft) <= 2;
+  /** Где место во всей высоте прокрутки. Место свёрнутого файла стоит там, где его шапка. */
+  function extentOf(spot: PlaceSpot, shown: Shown | null): { from: number; to: number } {
+    if (shown) return { from: shown.top + el.scrollTop, to: shown.bottom + el.scrollTop };
+    const from = spot.pane.start.getBoundingClientRect().top - edges().top + el.scrollTop;
+    return { from, to: from };
   }
 
-  function clear(): void {
-    if (!phrase) return;
-    for (const row of litRows) row.classList.remove('dw-lit');
-    litRows = [];
-    if ('highlights' in CSS) CSS.highlights.delete(HIGHLIGHT);
-    far.hidden = true;
-    phrase = null;
-  }
-
-  function light(next: HTMLElement): void {
-    clear();
-    phrase = next;
-    const ranges: Range[] = [];
-    const away = { up: 0, down: 0, left: 0, right: 0 };
-    for (const piece of piecesOf(next)) {
-      const pane = paneOf(piece);
-      if (pane?.folded) {
-        // У свёрнутого файла видна только шапка, по ней и видно, в какой он стороне.
-        if (pane.head.getBoundingClientRect().top - edges().top < el.clientHeight / 2) away.up++;
-        else away.down++;
-        continue;
-      }
-      const shown = locate(piece);
-      if (!shown) continue;
-      if (shown.range && 'highlights' in CSS) ranges.push(shown.range);
-      else litRows.push(...shown.rows);
-      if (!isSeen(shown)) {
-        if (shown.top < code.window(shown.pane).from) away.up++;
-        else away.down++;
-      } else if (shown.range) {
-        const { left, right, from, to } = sides(shown);
-        if (left < from - 2) away.left++;
-        else if (right > to + 2 && left > from + 40) away.right++;
-      }
+  function draw(): void {
+    layer.replaceChildren();
+    // Пока указатель на другой фразе, и в коде, и на полосе видны только её места: места двух фраз вместе не различить.
+    const name = hovered ?? chosen?.name ?? null;
+    const current = name === chosen?.name ? chosen?.spot : null;
+    rail.show(name, spotsOf(name).map((spot) => {
+      const shown = spot.pane.folded ? null : locate(spot);
+      const isCurrent = spot === current;
+      if (shown) drawSpot(shown, isCurrent);
+      return { ...extentOf(spot, shown), isCurrent };
+    }));
+    for (const phrase of text.querySelectorAll<HTMLElement>('.dw-ref')) {
+      phrase.classList.toggle('dw-chosen', phrase.dataset.ref === chosen?.name);
     }
-    for (const row of litRows) row.classList.add('dw-lit');
-    if (ranges.length) CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges));
-    showFar(away);
   }
 
-  function showFar({ up, down, left, right }: Record<'up' | 'down' | 'left' | 'right', number>): void {
-    far.textContent = [up && `↑ ${up} выше`, down && `↓ ${down} ниже`, left && `← ${left} левее`, right && `→ ${right} правее`].filter(Boolean).join('   ');
-    far.hidden = !far.textContent;
-    const stuck = code.stuckHeads();
-    const isAbove = up && !down && !left && !right;
-    far.style.top = `${freeTop(isAbove ? stuck * HEAD + 8 : el.clientHeight - FAR_ROOM - (stuck - 1) * HEAD)}px`;
+  /** Рисует место одной плашкой, а если между его строками есть чужие, то по плашке на каждый кусок. */
+  function drawSpot({ spot, strips }: Shown, isCurrent: boolean): void {
+    const origin = edges();
+    const groups: Strip[][] = [];
+    for (const strip of strips) {
+      const last = groups[groups.length - 1];
+      if (last && Math.abs(last[last.length - 1].bottom - strip.top) < 2) last.push(strip);
+      else groups.push([strip]);
+    }
+    groups.forEach((group, index) => {
+      const inked = group.filter((strip) => strip.right > strip.left);
+      if (!inked.length) return;
+      const left = Math.min(...inked.map((strip) => strip.left)) - PAD;
+      const right = Math.max(...inked.map((strip) => strip.right)) + PAD;
+      const { top } = group[0];
+      const { bottom } = group[group.length - 1];
+      const bands = group.map((strip, row): Strip => ({
+        // У плашки вырезаны только углы: до начала места в первой строке и после его конца в последней.
+        left: spot.part && index === 0 && row === 0 ? strip.left - PAD - left : 0,
+        right: (spot.part && index === groups.length - 1 && row === group.length - 1 ? strip.right + PAD : right) - left,
+        top: strip.top - top,
+        bottom: (group[row + 1]?.top ?? bottom) - top,
+        tint: strip.tint,
+      }));
+      const plate = element(`<div class="dw-spot${isCurrent ? ' dw-current' : ''}"></div>`);
+      const colors = bands.map((band) => `var(--dw-on-${band.tint}) ${band.top}px ${band.bottom}px`);
+      plate.style.cssText = `left:${left - origin.left + el.scrollLeft}px;top:${top - origin.top + el.scrollTop}px;`
+        + `width:${right - left}px;height:${bottom - top}px;clip-path:path("${outline(bands)}");background:linear-gradient(${colors.join()})`;
+      layer.append(plate);
+    });
   }
 
-  /** Место для метки как можно ближе к нужному, но не на шапке: если кода мало, шапки стоят не у края. */
-  function freeTop(wanted: number): number {
-    const heads = code.panes.map(({ head }) => head.getBoundingClientRect().top - edges().top);
-    const lowest = Math.max(0, el.clientHeight - FAR_ROOM);
-    const places = [wanted, ...heads.map((top) => top + HEAD + 4), ...heads.map((top) => top - FAR - 4)]
-      .filter((top) => top >= 0 && top <= lowest && heads.every((head) => top >= head + HEAD || top + FAR <= head))
-      .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted));
-    return places[0] ?? clamp(wanted, 0, lowest);
+  /** Ведёт к месту. Если оно видно целиком, код стоит. */
+  function go(name: string, spot: PlaceSpot): void {
+    chosen = { name, spot };
+    if (spot.pane.folded) unfold(spot.pane);
+    const shown = locate(spot);
+    if (code.isGliding() || !isWhole(shown)) {
+      const { top, left } = target(shown);
+      code.glideTo(top, left, () => {
+        onJump();
+        draw();
+      });
+    }
+    draw();
   }
 
-  /** Ведёт к следующему куску, который виден не целиком, по кругу. */
-  function jump(next: HTMLElement): void {
-    const own = piecesOf(next);
-    const start = (last.get(next) ?? -1) + 1;
-    const index = own.map((_, i) => (start + i) % own.length).find((i) => paneOf(own[i]) && !isShown(own[i]));
-    if (index === undefined) return;
-    last.set(next, index);
-    const pane = paneOf(own[index])!;
-    if (pane.folded) unfold(pane);
-    const shown = locate(own[index]);
-    if (!shown) return;
-    const { top, left } = target(shown);
-    code.scrollTo(top, left);
-    // Частые щелчки по фразе выделяют в ней слово, а оно владельцу не нужно.
-    getSelection()!.removeAllRanges();
-    onJump();
-    if (phrase) light(phrase);
-  }
-
-  const phraseAt = (event: Event) => (event.target as HTMLElement).closest<HTMLElement>('.dw-ref');
-  text.addEventListener('pointerover', (event) => {
-    const next = phraseAt(event);
-    if (next === phrase) return;
-    if (next) light(next);
-    else clear();
-  });
-  text.addEventListener('pointerleave', clear);
-  text.addEventListener('click', (event) => {
-    const next = phraseAt(event);
-    // Выделение текста мышью и ссылка внутри фразы щелчком по фразе не считаются.
-    if (next && !isSelecting(event) && !(event.target as HTMLElement).closest('a')) jump(next);
-  });
-
-  return {
-    far,
-    show(next) {
-      clear();
-      pieces = next;
-      last = new WeakMap();
-    },
-    refresh() { if (phrase) light(phrase); },
+  const phraseAt = (event: Event) => (event.target as HTMLElement).closest<HTMLElement>('.dw-ref')?.dataset.ref ?? null;
+  const hover = (name: string | null) => {
+    if (name === hovered) return;
+    hovered = name;
+    draw();
   };
+  text.addEventListener('pointerover', (event) => hover(phraseAt(event)));
+  text.addEventListener('pointerleave', () => hover(null));
+  // Второй и следующие щелчки подряд браузер считает выделением слова, а здесь это переходы по местам.
+  text.addEventListener('mousedown', (event) => {
+    if (event.detail > 1 && phraseAt(event)) event.preventDefault();
+  });
+  text.addEventListener('click', (event) => {
+    // Выделение текста мышью и ссылка внутри фразы щелчком по фразе не считаются.
+    if (isSelecting(event) || (event.target as HTMLElement).closest('a')) return;
+    const name = phraseAt(event);
+    const spots = spotsOf(name);
+    if (name && spots.length) {
+      const next = chosen?.name === name ? spots.indexOf(chosen.spot) + 1 : 0;
+      go(name, spots[next % spots.length]);
+    } else if (chosen) {
+      chosen = null;
+      draw();
+    }
+  });
+
+  // Места могут сдвинуться от размеров, свёрнутых файлов и переноса строк.
+  let frame = 0;
+  const later = () => {
+    if (!chosen && hovered === null) return;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(draw);
+  };
+  // Плашки прокручиваются вместе с кодом сами, но место за боковым краем зависит и от прокрутки.
+  el.addEventListener('scroll', later);
+  const observer = new ResizeObserver(later);
+  observer.observe(el);
+  observer.observe(el.firstElementChild!);
+  return {
+    layer,
+    rail: rail.el,
+    show(pieces) {
+      cancelAnimationFrame(frame);
+      chosen = hovered = null;
+      byName = collect(pieces, code.panes);
+      draw();
+    },
+    refresh: draw,
+  };
+}
+
+/** Места по фразам, в том порядке, в котором они стоят в коде: по нему идут щелчки. */
+function collect(pieces: Map<string, Piece[]>, panes: Pane[]): Map<string, PlaceSpot[]> {
+  return new Map([...pieces].map(([name, own]) => {
+    const spots = own.flatMap(({ file, lines, part }): PlaceSpot[] => {
+      const pane = panes.find((other) => other.file === file);
+      return pane?.rowOf.length && lines.length ? [{ pane, lines, part }] : [];
+    });
+    return [name, spots.sort(inOrder(panes))];
+  }));
+}
+
+function inOrder(panes: Pane[]) {
+  return (a: PlaceSpot, b: PlaceSpot) => panes.indexOf(a.pane) - panes.indexOf(b.pane)
+    || a.lines[0] - b.lines[0]
+    || (a.part?.from ?? 0) - (b.part?.from ?? 0);
+}
+
+const rect = (left: number, top: number, right: number, bottom: number) => new DOMRect(left, top, right - left, bottom - top);
+
+/** Кусочки разного цвета на одной строке экрана складываются в одну полосу высотой со строку кода. */
+function linesOf(parts: DOMRect[]): DOMRect[] {
+  const lines: DOMRect[] = [];
+  for (const part of parts) {
+    if (!part.width) continue;
+    const middle = part.top + part.height / 2;
+    const index = lines.findIndex((line) => Math.abs(line.top + line.height / 2 - middle) < LINE / 2);
+    const own = rect(part.left, middle - LINE / 2, part.right, middle + LINE / 2);
+    if (index < 0) lines.push(own);
+    else lines[index] = rect(Math.min(lines[index].left, own.left), lines[index].top, Math.max(lines[index].right, own.right), lines[index].bottom);
+  }
+  return lines;
 }
 
 /** Диапазон символов ячейки с from до to. Строится каждый раз заново, потому что раскраска заменяет содержимое ячеек. */

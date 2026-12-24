@@ -1,8 +1,8 @@
 // Поведение вида, который проводит по коду: то, что держится на расчётах прокрутки и памяти.
 import { test, expect, openCase } from './sandbox.js';
 import {
-  CART, HEAD, LINE, ORDERS, PART, PRICES, STYLES, drag, fileRow, lines, lit, next, number, openWalk, openedFiles, phrase, scrollTop, setScroll, size, tops,
-  walk, wheel,
+  CART, HEAD, LINE, ORDERS, PART, PRICES, STYLES, bars, current, drag, fileRow, follow, lines, lit, next,
+  number, openedFiles, openWalk, phrase, scrollTop, seenRow, setScroll, size, spots, tops, walk, wheel,
 } from './walk-page.js';
 
 test('шаги: края, место с контекстом над ним и отметка', async ({ page }) => {
@@ -155,28 +155,38 @@ const order5 = 5;
 @@ ref price prices.ts
 price50`);
 
-test('фраза подсвечивает куски, метка считает невидимые, щелчок ведёт к ним по кругу', async ({ page }) => {
+test('фраза показывает все свои места, щелчки ведут по ним по кругу, а выбор снимает щелчок мимо', async ({ page }) => {
   await openWalk(page, 'walk-phrases', PHRASES);
-  const far = page.locator('.dw-far');
   await expect(phrase(page, 'lost')).toHaveCount(0);
-  await phrase(page, 'near').hover();
-  expect(await lit(page)).toEqual({ parts: ['order41'], rows: [] });
-  await expect(far).toBeHidden();
-
+  const start = await scrollTop(page);
   await phrase(page, 'far').hover();
-  expect(await lit(page)).toEqual({ parts: ['order1'], rows: ['const order85 = 85;'] });
-  await expect(far).toHaveText(/^↑ 1 выше\s+↓ 1 ниже$/);
-  await phrase(page, 'far').click();
+  expect(await spots(page)).toEqual([{ lines: ['order1'], isCurrent: false }, { lines: ['const order85 = 85;'], isCurrent: false }]);
+  expect(await bars(page)).toHaveLength(2);
+  expect(await current(page)).toBe(-1);
+  expect(await scrollTop(page), 'наведение код не двигает').toBe(start);
+
+  await follow(page, 'far');
   const first = await scrollTop(page);
-  await expect(far).toHaveText('↓ 1 ниже');
-  await phrase(page, 'far').click();
-  await expect(far).toHaveText('↑ 1 выше');
-  await phrase(page, 'far').click();
-  expect(await scrollTop(page)).toBe(first);
+  expect(first).toBeLessThan(start);
+  expect((await spots(page)).map(({ isCurrent }) => isCurrent)).toEqual([true, false]);
+  await follow(page, 'far');
+  expect(await scrollTop(page)).toBeGreaterThan(start);
+  expect(await current(page)).toBe(1);
+  await follow(page, 'far');
+  expect(await scrollTop(page), 'после последнего снова первое').toBe(first);
+  expect(await current(page)).toBe(0);
 
   await page.mouse.move(0, 0);
-  expect(await lit(page)).toEqual({ parts: [], rows: [] });
-  await expect(far).toBeHidden();
+  expect(await lit(page), 'выбранная фраза видна и без указателя').toHaveLength(2);
+  await phrase(page, 'near').hover();
+  expect(await lit(page), 'под указателем другая фраза').toEqual(['order41']);
+  await expect(page.locator('.dw-chosen')).toHaveText('остальное');
+  await page.locator('.dw-text').getByText('Видно').click({ position: { x: 5, y: 10 } });
+  await page.mouse.move(0, 0);
+  expect(await lit(page)).toEqual([]);
+  expect(await bars(page)).toEqual([]);
+  await expect(page.locator('.dw-chosen')).toHaveCount(0);
+
   await next(page);
   await page.click('[data-act=prev]');
   expect(await scrollTop(page), 'переход запомнился').toBe(first);
@@ -195,10 +205,10 @@ test('щелчок по фразе разворачивает свёрнутый
   expect(await scrollTop(page)).toBe(before);
   await expect(page.locator('.dw-folded')).toHaveCount(1);
 
-  await phrase(page, 'price').click({ position: { x: 90, y: 10 } });
+  await follow(page, 'price', { position: { x: 90, y: 10 } });
   await expect(page.locator('.dw-folded')).toHaveCount(0);
-  expect((await lit(page)).parts).toEqual(['price50']);
-  await expect(page.locator('.dw-far')).toBeHidden();
+  expect(await spots(page)).toEqual([{ lines: ['price50'], isCurrent: true }]);
+  expect(await seenRow(page, 'price50')).toBe(true);
 });
 
 test('границы тянутся до своих пределов, двойной щелчок возвращает высоту по тексту', async ({ page }) => {
@@ -306,49 +316,114 @@ test('панель файлов показывает отмеченный фай
   expect(inside).toBe(true);
 });
 
-test('частые щелчки по фразе ведут по кругу, а видимые куски код не двигают', async ({ page }) => {
+test('частые щелчки ведут по кругу и не выделяют текст', async ({ page }) => {
   await openWalk(page, 'walk-phrase-fast', PHRASES);
   const box = await phrase(page, 'far').boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 10);
   const seen = [];
   for (let i = 1; i <= 4; i++) {
-    await page.mouse.move(box.x + 20, box.y + 10);
     await page.mouse.down({ clickCount: i });
     await page.mouse.up({ clickCount: i });
-    seen.push(await scrollTop(page));
+    seen.push(await current(page));
+    expect(await page.evaluate(() => String(getSelection()))).toBe('');
   }
-  expect(seen[0]).not.toBe(seen[1]);
-  expect(seen.slice(2)).toEqual(seen.slice(0, 2));
+  expect(seen).toEqual([0, 1, 0, 1]);
+  await page.waitForTimeout(300);
+  expect(await seenRow(page, 'const order85')).toBe(true);
+});
 
+test('видимое место код не двигает, в том числе вбок', async ({ page }) => {
   const wide = `const wide = '${'щ'.repeat(170)}';`;
   await openWalk(page, 'walk-phrase-aside', walk(`@@ file a.ts\n@@ 1 @@\nlet abcdefghij = near;\n${wide}\n@@ step Шаг\n⟦фраза⟧(one)\n@@ at a.ts\n${wide}\n@@ ref one\nnear`));
   await page.locator('.dw-code').evaluate((el) => { el.scrollLeft = 40; });
-  await phrase(page, 'one').hover();
-  await expect(page.locator('.dw-far')).toBeHidden();
-  await phrase(page, 'one').click();
-  expect(await page.locator('.dw-code').evaluate((el) => el.scrollLeft)).toBe(40);
+  await follow(page, 'one');
+  expect(await size(page, '.dw-code', 'scrollLeft')).toBe(40);
+  expect((await spots(page))[0].isCurrent, 'но текущим оно становится').toBe(true);
+  expect(await bars(page), 'весь код на экране, и столбики не нужны').toEqual([]);
 });
 
-test('метка стоит внизу, если не все куски выше, и не закрывает шапку', async ({ page }) => {
-  await openWalk(page, 'walk-far', walk(`@@ file a.ts\n@@ 1 @@\n${lines(60, (i) => `a${i}();`)}\nlet last = '${'щ'.repeat(200)} edge ';\n@@ file b.ts\n@@ 1 @@\nb();
-@@ step Шаг\n⟦фраза⟧(all) и ⟦другая⟧(b) с \`кодом\`.\n@@ at a.ts\na1();\n@@ at b.ts\nb();\n@@ ref all\na1\n@@ ref all\nedge\n@@ ref b\nb()`));
-  await setScroll(page, 1e6);
-  await phrase(page, 'all').hover();
-  await expect(page.locator('.dw-far')).toHaveText(/^↑ 1 выше\s+→ 1 правее$/);
-  expect(await page.locator('.dw-far').evaluate((el) => el.offsetTop > el.parentElement.querySelector('.dw-code').clientHeight / 2)).toBe(true);
+test('переход идёт плавно, новый щелчок и прокрутка его прерывают', async ({ page }) => {
+  await openWalk(page, 'walk-phrase-glide', PHRASES);
+  const start = await scrollTop(page);
+  // Кадры считаются на самой странице: между командами теста проходит больше времени, чем длится переход.
+  const track = (interrupt) => page.evaluate(async (how) => {
+    const code = document.querySelector('.dw-code');
+    const far = document.querySelector('.dw-ref[data-ref=far]');
+    const from = code.scrollTop;
+    const seen = [];
+    far.click();
+    for (const began = performance.now(); performance.now() - began < 400;) {
+      await new Promise(requestAnimationFrame);
+      if (how && code.scrollTop !== from) {
+        if (how === 'click') far.click();
+        else code.dispatchEvent(new WheelEvent('wheel'));
+        how = '';
+        seen.length = 0;
+      }
+      seen.push(code.scrollTop);
+    }
+    return seen;
+  }, interrupt);
 
-  await page.mouse.move(0, 0);
-  await setScroll(page, 0);
-  for (const index of [1, 0]) await page.locator('.dw-fold').nth(index).click();
-  await phrase(page, 'b').hover();
-  await expect(page.locator('.dw-far')).toBeVisible();
-  const overlap = await page.evaluate(() => {
-    const far = document.querySelector('.dw-far').getBoundingClientRect();
-    return [...document.querySelectorAll('.dv-h')].some((head) => {
-      const box = head.getBoundingClientRect();
-      return box.top < far.bottom && box.bottom > far.top;
-    });
+  const smooth = await track('');
+  const first = smooth.at(-1);
+  expect(smooth.filter((top) => top > first && top < start).length, 'есть промежуточные кадры').toBeGreaterThan(2);
+  expect([...smooth].sort((a, b) => b - a), 'движение в одну сторону').toEqual(smooth);
+
+  const stopped = await track('wheel');
+  expect(new Set(stopped).size, 'прокрутка владельца останавливает код на месте').toBe(1);
+  expect(stopped[0]).toBeGreaterThan(first);
+
+  // Прерванный переход вёл ко второму месту, этот ведёт к первому, а щелчок посреди него снова ко второму.
+  const turned = await track('click');
+  expect(await current(page)).toBe(1);
+  expect(turned.at(-1)).toBeGreaterThan(start);
+  expect(await seenRow(page, 'const order85')).toBe(true);
+});
+
+test('смена шага посреди перехода запоминает его конец', async ({ page }) => {
+  await openWalk(page, 'walk-phrase-leave-glide', PHRASES);
+  await page.evaluate(() => {
+    document.querySelector('.dw-ref[data-ref=far]').click();
+    document.querySelector('[data-act=next]').click();
   });
-  expect(overlap).toBe(false);
+  expect(await lit(page)).toEqual([]);
+  await page.click('[data-act=prev]');
+  expect(await seenRow(page, 'const order1 ')).toBe(true);
+  await expect(page.locator('.dw-chosen')).toHaveCount(0);
+});
+
+test('без анимаций переход мгновенный', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openWalk(page, 'walk-phrase-reduced', PHRASES);
+  const [before, after] = await page.evaluate(() => {
+    const code = document.querySelector('.dw-code');
+    const from = code.scrollTop;
+    document.querySelector('.dw-ref[data-ref=far]').click();
+    return [from, code.scrollTop];
+  });
+  expect(after).toBeLessThan(before);
+  expect(await seenRow(page, 'const order1 ')).toBe(true);
+});
+
+test('столбики стоят по порядку, не сливаются и показывают, сколько кода занимает место', async ({ page }) => {
+  await openWalk(page, 'walk-bars', walk(`@@ file a.ts\n@@ 1 @@\n${lines(200, (i) => `a${i}();`)}\n@@ file b.ts\n@@ 1 @@\n${lines(20, (i) => `b${i}();`)}
+@@ step Шаг\n⟦фраза⟧(all)\n@@ at a.ts\na1();\n@@ at b.ts\nb1();
+@@ ref all b.ts\nb20\n@@ ref all a.ts\na3\n@@ ref all a.ts\na2\n@@ ref all a.ts\na60();\n...\na120();`));
+  await phrase(page, 'all').hover();
+  const all = await bars(page);
+  const height = await size(page, '.dw-code', 'clientHeight');
+  expect(all.map((bar) => bar.height > 9)).toEqual([false, false, true, false]);
+  expect(all[2].height / height, 'доля от всего кода').toBeCloseTo(61 * LINE / await size(page, '.dw-code', 'scrollHeight'), 1);
+  all.slice(1).forEach((bar, i) => expect(bar.top - all[i].top - all[i].height).toBeGreaterThanOrEqual(3));
+  expect(all[3].top + all[3].height).toBeLessThanOrEqual(height);
+
+  // Место в свёрнутом файле остаётся на счету, его столбик стоит у шапки.
+  await page.locator('.dw-fold').nth(1).click();
+  await phrase(page, 'all').hover();
+  expect(await bars(page)).toHaveLength(4);
+  expect(await lit(page)).toHaveLength(3);
+  expect(await page.locator('.dw-rail').evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
 });
 
 test('стрелка прокручивает и самую низкую панель', async ({ page }) => {

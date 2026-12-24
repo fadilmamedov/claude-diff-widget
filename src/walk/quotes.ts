@@ -164,7 +164,12 @@ function toPieces(lines: FileLine[], chosen: Chosen[]): { lines: number[]; part?
     const [{ row, from, to }] = marks;
     const isWhole = from === 0 && to >= lines[row].text.trimEnd().length;
     if (marks.length === 1 && !isWhole) return { lines: [row], part: { from, to } };
-    return pickLines(lines, row, marks[marks.length - 1].row);
+    const last = marks[marks.length - 1];
+    const place = pickLines(lines, row, last.row);
+    // Скобки на несколько строк могут начаться и кончиться посреди строки: from относится к первой строке, to к последней.
+    const isWholeStart = !lines[row].text.slice(0, from).trim();
+    const isWholeEnd = last.to >= lines[last.row].text.trimEnd().length;
+    return isWholeStart && isWholeEnd ? place : { ...place, part: { from, to: last.to } };
   });
 }
 

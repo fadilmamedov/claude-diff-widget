@@ -4,6 +4,9 @@ import type { Spot } from './session';
 import { HEAD } from './sizes';
 import { stackRoom, stacksAt } from './stacks';
 
+/** Сколько длится переход к месту, мс. */
+const GLIDE = 200;
+
 /** Часть области кода по вертикали. */
 export interface Span {
   from: number;
@@ -23,8 +26,6 @@ export interface Code {
   show(panes: Pane[], notes: string): void;
   /** Высота всего кода, если развернуть свёрнутые файлы. */
   fullHeight(): number;
-  /** Сколько шапок сейчас прилипает сверху и снизу вместе. */
-  stuckHeads(): number;
   /** Где сейчас виден код файла: между его шапкой и шапкой следующего. */
   window(pane: Pane): Span;
   /** Где будет виден код файла, когда прокрутка дойдёт до него. */
@@ -32,6 +33,11 @@ export interface Code {
   /** Видна ли строка, то есть не за краем и не под шапками. */
   isSeen(pane: Pane, row: HTMLElement): boolean;
   scrollTo(top: number, left?: number): void;
+  /** Плавно ведёт к месту, замедляясь к концу. Новый переход и прокрутка владельца его прерывают. onEnd вызывается, когда код встал. */
+  glideTo(top: number, left: number, onEnd: () => void): void;
+  isGliding(): boolean;
+  /** Сразу заканчивает начатый переход. */
+  land(): void;
   /** Показывает начало шага: первое сообщение об ошибке, а если ошибок нет, первое место. */
   toStart(): void;
   /** Показывает в файле первую строку шага, а без неё его начало: сообщение об ошибке стоит первым. */
@@ -106,6 +112,13 @@ export function createCode(onScroll: () => void): Code {
     code.scrollTo(top);
   }
 
+  /** Начатый переход: land ставит код сразу в его конец. */
+  let glide: { frame: number; land: () => void } | null = null;
+  function stop(): void {
+    if (glide) cancelAnimationFrame(glide.frame);
+    glide = null;
+  }
+
   const code: Code = {
     el,
     panes: [],
@@ -125,7 +138,6 @@ export function createCode(onScroll: () => void): Code {
       sheet.classList.remove('dw-unfolded');
       return Math.ceil(height) + el.offsetHeight - el.clientHeight;
     },
-    stuckHeads: () => Math.min(code.panes.length, stackRoom(el.clientHeight)),
     window(pane) {
       const next = code.panes[code.panes.indexOf(pane) + 1];
       return { from: topOf(pane.head) + HEAD, to: Math.min(el.clientHeight, next ? topOf(next.head) : Infinity) };
@@ -139,7 +151,45 @@ export function createCode(onScroll: () => void): Code {
       const top = topOf(row);
       return !pane.folded && top + row.offsetHeight > from + 4 && top < to - 4;
     },
+    isGliding: () => !!glide,
+    land() {
+      const { land } = glide ?? {};
+      stop();
+      land?.();
+    },
+    glideTo(top, left, onEnd) {
+      stop();
+      const [fromTop, fromLeft] = [el.scrollTop, el.scrollLeft];
+      const move = (part: number) => {
+        el.scrollTop = fromTop + (top - fromTop) * part;
+        el.scrollLeft = fromLeft + (left - fromLeft) * part;
+        update();
+      };
+      const land = () => {
+        move(1);
+        onEnd();
+      };
+      code.touched = false;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        land();
+        return;
+      }
+      const began = performance.now();
+      const own = glide = { frame: 0, land };
+      const tick = (now: number) => {
+        const time = clamp((now - began) / GLIDE, 0, 1);
+        if (time === 1) {
+          stop();
+          land();
+          return;
+        }
+        move(1 - (1 - time) ** 3);
+        own.frame = requestAnimationFrame(tick);
+      };
+      own.frame = requestAnimationFrame(tick);
+    },
     scrollTo(top, left = el.scrollLeft) {
+      stop();
       el.scrollTop = top;
       el.scrollLeft = left;
       update();
@@ -214,13 +264,16 @@ export function createCode(onScroll: () => void): Code {
     },
   };
 
-  for (const event of ['wheel', 'touchstart', 'pointerdown']) {
-    el.addEventListener(event, () => { code.touched = true; }, { passive: true });
-  }
+  /** Код взял владелец: начатый переход ему уже не мешает. */
+  const take = () => {
+    code.touched = true;
+    stop();
+  };
+  for (const event of ['wheel', 'touchstart', 'pointerdown']) el.addEventListener(event, take, { passive: true });
   // Клавиши прокручивают область, по которой щёлкнули последней, а событие приходит туда, где фокус, чаще всего в body.
   let isPressed = false;
   document.addEventListener('pointerdown', ({ target }) => { isPressed = el.contains(target as Node); }, true);
-  document.addEventListener('keydown', ({ target }) => { if (isPressed || el.contains(target as Node)) code.touched = true; }, true);
+  document.addEventListener('keydown', ({ target }) => { if (isPressed || el.contains(target as Node)) take(); }, true);
 
   el.addEventListener('scroll', () => {
     if (!code.panes.length) return;

@@ -9,10 +9,10 @@ const openFile = (page, index) => page.locator('.dw-file-row').nth(index).click(
 const SHOTS = {
   slide: { part: 'delivery' },
   step: { part: 'delivery', act: (page) => next(page, 1) },
-  // Здесь же видно, что строки шага, цветной фон и подсветка фразы различимы на одной строке.
+  // Здесь же видно, что строки шага, цветной фон и место фразы различимы на одной строке.
   phrase: { part: 'delivery', act: async (page) => { await next(page, 2); await page.hover('[data-ref=value]'); }, hover: true },
-  // Низкий виджет, в котором куски фразы остались с обеих сторон.
-  far: {
+  // Низкий виджет, в котором места фразы остались с обеих сторон: о них говорят столбики у края.
+  bars: {
     part: 'delivery',
     hover: true,
     act: async (page) => {
@@ -20,6 +20,20 @@ const SHOTS = {
       await shrink(page);
       await page.locator('.dw-code').evaluate((el) => { el.scrollTop = 90; });
       await page.hover('[data-ref=limit]');
+    },
+  },
+  // Оттенки мест на строках всех цветов, среди них текущее.
+  tints: { part: 'spots', act: async (page) => { await page.click('[data-ref=all]'); } },
+  // Кусок с середины строки до середины другой, одной фигурой.
+  middle: { part: 'spots', act: async (page) => { await page.click('[data-ref=middle]'); } },
+  // Черта у выбранной фразы, у фразы под указателем и в покое.
+  underline: {
+    part: 'spots',
+    only: '.dw-text',
+    hover: true,
+    act: async (page) => {
+      await page.click('[data-ref=middle]');
+      await page.hover('[data-ref=all]');
     },
   },
   folded: { part: 'delivery', act: async (page) => { await next(page, 2); await page.locator('.dw-fold').first().click(); } },

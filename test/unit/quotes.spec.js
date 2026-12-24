@@ -150,6 +150,17 @@ test.describe('кусок', () => {
     expect(pieces(CODE, '  run();\n...\n}')).toBe('ambiguous');
   });
 
+  test('несколько строк с середины первой до середины последней', () => {
+    expect(pieces(DIFF, '+const b = ⟦next();\n...\n+run(a, b)⟧;')).toEqual([[2, 10, 9]]);
+    expect(findPieces(linesOf(DIFF), quoteOf('+const b = ⟦next();\n...\n+run(a, b)⟧;')).pieces).toEqual([{ lines: [2, 3, 6], part: { from: 10, to: 9 } }]);
+    expect(pieces(CODE, '  stop⟦();\n  run()⟧;')).toEqual([[1, 6, 7]]);
+    // Ровный край с одной стороны не мешает неровному с другой.
+    expect(pieces(CODE, '⟦  stop();\n  run()⟧;')).toEqual([[1, 0, 7]]);
+    expect(pieces(CODE, '  stop⟦();\n  run();⟧')).toEqual([[1, 6, 8]]);
+    // Отступ перед скобкой не делает кусок частью строки.
+    expect(pieces(CODE, '  ⟦stop();\n  run();⟧')).toEqual([[1, 2]]);
+  });
+
   test('скопированное подчёркивание не считается отметкой', () => {
     expect(pieces(CODE, '  ⟦save⟧(x);')).toEqual([[3]]);
     expect(pieces(CODE, '  save(⟦x⟧);')).toEqual([[3, 7, 8]]);

@@ -210,38 +210,9 @@ test.describe('длина куска', () => {
   });
 });
 
-test.describe('пропуск изменений', () => {
-  const skipped = (code, more) => read('a.ts', code, more).problems.filter(({ kind }) => kind === 'changes-skipped');
-
-  test('в версиях пропущено разное число строк', () => {
-    expect(skipped('@@ -1,1 +1,1 @@\n-b\n+c\n@@ -10,1 +15,1 @@\n-x\n+y')).toEqual([{ kind: 'changes-skipped', line: 5, chunk: 1 }]);
-  });
-  test('сдвиг от предыдущего куска пропуском не считается', () => {
-    expect(skipped('@@ -1,1 +1,3 @@\n-b\n+c\n+d\n+e\n@@ -10,1 +12,1 @@\n-x\n+y')).toEqual([]);
-  });
-  test('над первым куском', () => {
-    expect(skipped('@@ -10,1 +15,1 @@\n-x\n+y')).toMatchObject([{ chunk: 0 }]);
-    expect(skipped('@@ -10,1 +10,1 @@\n-x\n+y')).toEqual([]);
-  });
-  test('куски, пустые в одной из версий', () => {
-    expect(skipped('@@ -14,0 +15,2 @@\n+a\n+b\n@@ -20,1 +21,0 @@\n-c')).toEqual([]);
-    expect(skipped('@@ -0,0 +1,2 @@\n+a\n+b\n@@ -0,0 +60,1 @@\n+c')).toMatchObject([{ chunk: 1 }]);
-  });
-  test('заметка к файлу объясняет пропуск', () => {
-    expect(skipped('@@ -10,1 +15,1 @@\n-x\n+y', { note: 'Показано не всё' })).toEqual([]);
-  });
-  test('без длин в заголовке считаются переданные строки', () => {
-    expect(skipped('@@ -1 +1 @@\n-b\n+c\n+d\n@@ -10 +11 @@\n-x\n+y')).toEqual([]);
-  });
-  test('потерянная строка не выглядит ещё и пропуском', () => {
-    expect(kinds(read('a.ts', '@@ -1,1 +1,3 @@\n-b\n+c\n@@ -10,1 +12,1 @@\n-x\n+y'))).toEqual(['hunk-length']);
-  });
-  test('куски не по порядку и повтор куска', () => {
-    const one = '@@ -1,1 +1,3 @@\n-b\n+c\n+d\n+e\n';
-    const two = '@@ -10,1 +12,1 @@\n-x\n+y\n';
-    expect(skipped(two + one)).toEqual([]);
-    expect(skipped(one + one + two)).toEqual([]);
-  });
+test('пропущенные изменения ошибкой не считаются', () => {
+  expect(kinds(read('a.ts', '@@ -1,1 +1,1 @@\n-b\n+c\n@@ -10,1 +15,1 @@\n-x\n+y'))).toEqual([]);
+  expect(kinds(read('a.ts', '@@ -80 +95 @@\n-x\n+y'))).toEqual([]);
 });
 
 test('скобки из самого кода без черты заметны, а подчёркивание нет', () => {

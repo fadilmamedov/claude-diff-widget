@@ -8,12 +8,6 @@ const STATUSES: readonly string[] = ['added', 'deleted', 'renamed', 'modified', 
 // Строки, которые git пишет перед первым заголовком `@@`. Кодом они не считаются.
 const GIT_LINE = /^(diff --git |index [0-9a-f]+\.\.|--- |\+\+\+ |(new|deleted) file mode |(old|new) mode |(dis)?similarity index |(rename|copy) (from|to) |Binary files )/;
 
-/** Прочитанный кусок и его заголовок: длины и номер строки из заголовка нужны только проверкам. */
-interface ReadChunk {
-  chunk: Chunk;
-  header: RawHeader;
-}
-
 /** Кусок, строки которого ещё читаются. */
 interface Draft {
   header: RawHeader;
@@ -77,11 +71,9 @@ function readFile(mentions: RawFile[]): WalkFile {
   const problems = mentions.flatMap((mention) => mention.problems);
   if (mentions.length > 1) problems.push({ kind: 'file-twice', line: mentions[1].line });
 
-  const read = readChunks(mentions, problems);
-  const chunks = read.map(({ chunk }) => chunk);
+  const chunks = readChunks(mentions, problems);
   const lines = chunks.flatMap(chunkLines);
   if (chunks.some(isHunk) && !chunks.every(isHunk)) problems.push({ kind: 'mixed-kinds', line });
-  if (!note) checkSkipped(read, problems);
 
   const status = readStatus(first('status'), was, chunks, line, problems);
   const shown = new Set(chunks.flatMap((chunk) => (chunk.kind === 'code' ? chunk.lines.map((_, i) => chunk.start + i) : [])));
@@ -102,7 +94,7 @@ function isHunk(chunk: Chunk): boolean {
 }
 
 /** Читает код всех упоминаний подряд. Кусок не продолжается в следующем упоминании. */
-function readChunks(mentions: RawFile[], problems: Problem[]): ReadChunk[] {
+function readChunks(mentions: RawFile[], problems: Problem[]): Chunk[] {
   const drafts: Draft[] = [];
   const open = (header: RawHeader): Draft => {
     // Испорченный заголовок с минусом после `@@` был заголовком диффа, поэтому знаки строк под ним читаются.
@@ -140,7 +132,7 @@ function readChunks(mentions: RawFile[], problems: Problem[]): ReadChunk[] {
   if (suspect) problems.push({ kind: 'code-brackets', line: suspect.line, text: showBrackets(suspect.text) });
   return drafts.map((draft, chunk) => {
     checkLength(draft, chunk, problems);
-    return { header: draft.header, chunk: finishChunk(draft) };
+    return finishChunk(draft);
   });
 }
 
@@ -200,34 +192,6 @@ function checkLength({ header, lines, blank, unsigned }: Draft, chunk: number, p
   }
   if (missing.every((count) => count === missing[0] && count >= 0 && count <= blank)) return;
   problems.push({ kind: 'hunk-length', line: header.line, chunk, declared: [declared[0] ?? actual[0], declared[1] ?? actual[1]], actual });
-}
-
-/**
- * Ищет куски диффа, над которыми пропущены изменённые строки: в старой и новой версии
- * там пропущено разное число строк. Над первым куском пропуск считается от начала файла.
- */
-function checkSkipped(read: ReadChunk[], problems: Problem[]): void {
-  // Если заголовок не прочитан, номерам верить нельзя, и об этом уже есть своё сообщение.
-  if (read.some(({ header }) => header.kind === 'code' && header.bad !== undefined)) return;
-  const hunks = read.flatMap(({ chunk, header }, index) => {
-    if (chunk.kind !== 'diff') return [];
-    const declared = declaredLengths(header);
-    const [oldLength, newLength] = countLines(chunk.lines).map((count, side) => declared[side] ?? count);
-    // Если в этой версии у куска нет строк, git пишет в заголовке номер строки перед ним.
-    const oldFirst = oldLength ? chunk.oldStart : chunk.oldStart + 1;
-    const newFirst = newLength ? chunk.newStart : chunk.newStart + 1;
-    return [{ index, line: header.line, oldFirst, newFirst, oldEnd: oldFirst + oldLength, newEnd: newFirst + newLength }];
-  });
-  // Куски могли передать не по порядку, а пропуск есть только между соседними в файле.
-  hunks.sort((a, b) => a.oldFirst - b.oldFirst || a.newFirst - b.newFirst);
-  let prev = { oldEnd: 1, newEnd: 1 };
-  for (const hunk of hunks) {
-    const oldGap = hunk.oldFirst - prev.oldEnd;
-    const newGap = hunk.newFirst - prev.newEnd;
-    // Куски, которые перекрываются, например один и тот же дважды, ничего не пропускают.
-    if (oldGap >= 0 && newGap >= 0 && oldGap !== newGap) problems.push({ kind: 'changes-skipped', line: hunk.line, chunk: hunk.index });
-    prev = hunk;
-  }
 }
 
 /** Возвращает названный статус, а если его нет или он неизвестен, выводит его. Названный сверяется с кодом. */

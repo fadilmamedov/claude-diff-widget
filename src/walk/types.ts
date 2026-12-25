@@ -109,7 +109,6 @@ export type Problem = { line: number } & (
   | { kind: 'status-conflict'; status: Exclude<Status, 'modified'> }
   | { kind: 'bad-mark'; word: 'mark' | 'mark-blue'; text: string }
   | { kind: 'hunk-length'; chunk: number; declared: [old: number, new: number]; actual: [old: number, new: number] }
-  | { kind: 'changes-skipped'; chunk: number }
   // место; text цитата, о которой речь: начало, а у place-no-end ненайденный конец
   | { kind: 'file-missing' | 'file-ambiguous' | 'no-code' | 'place-empty'; path: string }
   | { kind: 'place-not-found' | 'place-ambiguous'; path: string; text: string }

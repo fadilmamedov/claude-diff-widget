@@ -65,8 +65,6 @@ export function problemMessage(problem: Problem): Message {
       return { text: `${problem.word === 'mark' ? 'Жёлтый' : 'Голубой'} фон указан для строк, которых здесь нет:`, code: problem.text };
     case 'hunk-length':
       return { text: 'Строк в этом куске не столько, сколько указано в его заголовке: часть потеряна или есть лишние' };
-    case 'changes-skipped':
-      return { text: 'Перед этим куском пропущены изменённые строки, а причина не указана' };
 
     case 'file-missing':
       return { text: 'Такого файла среди переданных нет' };

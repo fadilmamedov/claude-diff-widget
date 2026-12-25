@@ -23,7 +23,7 @@
 @@ 174 @@ >> Компонент › функция
 строки файла как есть, начиная со строки 174
 </script>
-<script src="https://cdn.jsdelivr.net/gh/fadilmamedov/claude-diff-widget@v14/dist/diff.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/fadilmamedov/claude-diff-widget@v16/dist/diff.js"></script>
 ```
 
 Возможности:
